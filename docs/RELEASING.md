@@ -17,9 +17,12 @@ maintainer approval. Microsoft handles MSIX signing during Store certification.
 ## Product site and policies
 
 [GitHub Pages](https://arcforgelabs.github.io/dictate/) hosts the product page,
-privacy policy and terms. Edit the policies in this repository. The
-[Pages workflow](../.github/workflows/dictate-pages.yml) publishes
-`site/` and those two policy files after the changes merge to `master`.
+privacy policy and terms. Edit the pages on `master` through a pull request.
+The [Pages check](../.github/workflows/dictate-pages.yml) checks the rendered
+pages. After a review, publish by copying the contents of `site/` and
+`docs/dictate-privacy-policy.md` and `docs/dictate-terms.md` to the root of
+the `gh-pages` branch. GitHub Pages builds that branch.
+
 Use the URLs in [the Store listing notes](msstore-listing.md) in Partner Center.
 
 ## Existing distributions
