@@ -7,12 +7,20 @@ from contextlib import contextmanager
 import ctypes
 import threading
 from ctypes import wintypes
+from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
 
 class NoWritableFocus(OSError):
     """Windows could not confirm a focused text control."""
+
+
+@dataclass(frozen=True, slots=True)
+class FocusedEditor:
+    native_window: int
+    still_focused: Callable[[], bool]
+    framework: str = ""
 
 
 def _is_writable(element: Any, automation: Any) -> bool:
@@ -139,13 +147,18 @@ class EditorWatch:
             return False
         return bool(element and tuple(element.GetRuntimeId()) == self._identity and not self._lost.is_set())
 
+    def current_window(self) -> int:
+        if self._lost.is_set() or self._closed.is_set() or self._identity is None:
+            return 0
+        return self._window if self._window == _foreground_window() else 0
+
     def close(self) -> None:
         self._closed.set()
 
 
 @contextmanager
-def focused_editor(target: EditorWatch | None = None) -> Iterator[Callable[[], bool]]:
-    """Confirm the editor and return a check for focus changes before each key."""
+def focused_editor(target: EditorWatch | None = None) -> Iterator[FocusedEditor]:
+    """Confirm the editor and return its native handle and focus check."""
     try:
         import comtypes
         from comtypes.client import CreateObject, GetModule
@@ -170,6 +183,11 @@ def focused_editor(target: EditorWatch | None = None) -> Iterator[Callable[[], b
             raise NoWritableFocus("Could not check the focused text field.") from exc
         if not writable:
             raise NoWritableFocus("No writable text field is focused.")
+        try:
+            native_window = initial.CurrentNativeWindowHandle
+            framework = initial.CurrentFrameworkId
+        except (comtypes.COMError, OSError):
+            native_window, framework = 0, ""
 
         def still_focused() -> bool:
             try:
@@ -180,6 +198,6 @@ def focused_editor(target: EditorWatch | None = None) -> Iterator[Callable[[], b
             except (comtypes.COMError, OSError, TypeError):
                 return False
 
-        yield still_focused
+        yield FocusedEditor(native_window, still_focused, framework)
     finally:
         comtypes.CoUninitialize()

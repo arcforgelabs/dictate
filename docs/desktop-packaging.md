@@ -47,7 +47,44 @@ MSI and NSIS installers and an MSIX package for the existing Store listing.
 It checks version metadata, starts the packaged engine and records SHA-256
 checksums for the installers and desktop executable.
 
+Select **Build the system-wide live text NSIS installer** on a manual run for
+the x64 Windows live text build. To build it locally, run
+`scripts/build-windows-desktop.ps1 -WithInlineText` from an x64 Visual Studio
+Developer PowerShell. The installer requires administrator access and registers
+the Windows text service from the default Program Files installation folder.
+Compatible editors show and revise the draft during dictation. Other writable
+editors receive the final transcript on release.
+
 Test install, launch, Right Ctrl dictation and upgrade with saved settings
 and history on Windows 11 before offering an update. Use the Store MSIX for
 public distribution so Microsoft handles signing during certification. See
 the [release policy](RELEASING.md).
+
+### WSL desktop apps
+
+Dictate automatically chooses the private WSL route when the focused WSLg
+window matches an editable field in a compatible Linux app. This route
+commits the final transcript on release. If the field loses focus or its
+caret or selection changes, the transcript remains in Dictate history.
+Dictate tries the private input method first. With only a private
+accessibility session available, it can try a temporary Windows clipboard
+paste. It first verifies the field and requires a complete clipboard backup.
+It restores the backup after an insertion acknowledgment or a short timeout
+and keeps any newer copy. An app with no confirmed editable field receives
+no paste shortcut.
+
+An independently launched app can provide a private accessibility session.
+It advertises the socket through `AT_SPI_BUS_ADDRESS` and keeps that socket
+inside a same-user private directory under its Linux runtime directory.
+Dictate discovers the session when needed.
+
+For disposable development tests, the engine can launch a Linux app with a
+private input method and accessibility session:
+
+```text
+dictate-engine.exe wsl-launch --distribution <distro> --user <user> -- <app> <args>
+```
+
+On Debian and Ubuntu, the test launcher uses `python3-gi`, `gir1.2-ibus-1.0`,
+`ibus`, `ibus-gtk3`, `dbus` and `at-spi2-core`. The initial supported target
+is GTK 3 and WebKitGTK.

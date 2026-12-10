@@ -6,6 +6,7 @@ to the right surface so one binary covers everything the packaged app needs:
 
     dictate-engine ui-server     -> the local control server (Settings window)
     dictate-engine --no-tray ... -> headless push-to-talk daemon
+    dictate-engine wsl-launch ... -> launch a Linux app with the private input bridge
     dictate-engine doctor ...    -> diagnostics
     dictate-engine <args>        -> the normal dictate CLI
 
@@ -20,6 +21,10 @@ import sys
 
 def main() -> int:
     args = sys.argv[1:]
+    if args and args[0] == "wsl-launch":
+        from dictate.wsl_bridge_windows import launch_app
+
+        return launch_app(args[1:])
     if args and args[0] == "ui-server":
         from dictate.ui_server import main as server_main
 

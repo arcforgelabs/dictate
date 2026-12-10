@@ -122,12 +122,14 @@ class ClipboardKeeper:
         no_signal_delay: float = NO_SIGNAL_DELAY_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         background: bool = True,
+        require_snapshot: bool = False,
     ) -> None:
         self._open_session = open_session
         self.read_timeout = read_timeout
         self.no_signal_delay = no_signal_delay
         self._clock = clock
         self._background = background
+        self._require_snapshot = require_snapshot
         self._lock = threading.Lock()
         self._worker: threading.Thread | None = None
         self.last_outcome: PasteOutcome | None = None
@@ -243,6 +245,8 @@ class ClipboardKeeper:
                 snapshot = session.snapshot()
                 outcome.saved = True
             except Exception as exc:  # noqa: BLE001
+                if self._require_snapshot:
+                    raise ClipboardKeeperUnavailable("Could not preserve the clipboard.") from exc
                 # Dictation still pastes; only the restore is lost.
                 logger.warning(
                     "Could not save the clipboard before pasting (%s); "

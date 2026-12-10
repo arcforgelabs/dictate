@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from dictate.clipboard_keeper import ClipboardKeeper, best_restorable_type
+from dictate.clipboard_keeper import ClipboardKeeper, ClipboardKeeperUnavailable, best_restorable_type
 from dictate.outputs import OutputError, PasteOutput, XdotoolOutput
 
 TEXT = 13
@@ -123,6 +123,82 @@ def make_keeper(session: FakeSession, clock: FakeClock, **kwargs) -> ClipboardKe
 class ClipboardKeeperTests(unittest.TestCase):
     def setUp(self) -> None:
         self.clock = FakeClock()
+
+    def test_required_snapshot_failure_leaves_the_clipboard_alone(self) -> None:
+        board = FakeBoard({TEXT: b"original"})
+        session = FakeSession(board, self.clock)
+        session.fail_snapshot = True
+        keeper = make_keeper(session, self.clock, require_snapshot=True)
+        with self.assertRaises(ClipboardKeeperUnavailable):
+            keeper.paste("dictation", lambda: self.fail("Pasted without a backup"))
+        self.assertEqual(board.formats, {TEXT: b"original"})
+        self.assertTrue(session.closed)
+
+    def test_windows_screenshot_backup_accepts_only_reconstructible_formats(self) -> None:
+        import struct
+
+        from dictate.clipboard_keeper import ClipboardItem
+        from dictate.clipboard_windows import CF_BITMAP, CF_DIB, CF_OWNERDISPLAY, _restorable_snapshot
+
+        header = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 32, 0, 4, 0, 0, 0, 0)
+        dib = ClipboardItem(CF_DIB, header + b"\0\0\0\xff")
+        png = ClipboardItem(0xC001, b"saved PNG", "PNG")
+        screenshot_extras = [(CF_BITMAP, ""), (0xC002, "DataObject"), (0xC003, "Ole Private Data")]
+        self.assertTrue(_restorable_snapshot([dib, png], screenshot_extras))
+        self.assertFalse(_restorable_snapshot([png], screenshot_extras))
+        self.assertFalse(_restorable_snapshot([dib, png], [*screenshot_extras, (CF_OWNERDISPLAY, "")]))
+        virtual_file = ClipboardItem(0xC004, b"descriptor", "FileGroupDescriptorW")
+        self.assertFalse(_restorable_snapshot([dib, virtual_file], screenshot_extras))
+        self.assertFalse(_restorable_snapshot([dib, virtual_file], [(CF_BITMAP, "")]))
+        for unread in (b"", header, header + b"\0"):
+            self.assertFalse(_restorable_snapshot([ClipboardItem(CF_DIB, unread), png], screenshot_extras))
+
+    def test_windows_screenshot_backup_checks_bitfields_and_pixel_offset(self) -> None:
+        import struct
+
+        from dictate.clipboard_keeper import ClipboardItem
+        from dictate.clipboard_windows import CF_BITMAP, CF_DIBV5, _restorable_snapshot
+
+        header = bytearray(124)
+        struct.pack_into("<IiiHHI", header, 0, 124, 1, -1, 1, 32, 3)
+        struct.pack_into("<III", header, 40, 0xFF0000, 0xFF00, 0xFF)
+        pixels = b"\x12\x34\x56\xff"
+
+        def restorable(dib: bytearray) -> bool:
+            return _restorable_snapshot([ClipboardItem(CF_DIBV5, bytes(dib) + pixels)], [(CF_BITMAP, "")])
+
+        self.assertTrue(restorable(header))
+        for offset, field, value in (
+            (14, "<H", 24),
+            (32, "<I", 1),
+            (40, "<I", 0),
+            (40, "<I", 0xFF00),
+            (56, "<I", 0x4C494E4B),
+            (56, "<I", 0x4D424544),
+        ):
+            with self.subTest(offset=offset, value=value):
+                bad_header = bytearray(header)
+                struct.pack_into(field, bad_header, offset, value)
+                self.assertFalse(restorable(bad_header))
+
+    def test_wsl_paste_does_not_send_a_new_copy_that_arrives_before_the_shortcut(self) -> None:
+        from dictate.windows_wsl_clipboard import paste_into_wsl
+
+        board = FakeBoard({TEXT: b"original", HTML: b"original html"})
+        session = FakeSession(board, self.clock)
+
+        def arm():
+            board.set("user", {TEXT: b"new copy"})
+            return True
+
+        with (
+            patch("dictate.windows_wsl_clipboard.WslClipboardSession", return_value=session),
+            patch("dictate.windows_wsl_clipboard._press_paste") as shortcut,
+        ):
+            result = paste_into_wsl("dictation", lambda: True, lambda: True, arm, lambda: False)
+        self.assertFalse(result.delivered)
+        self.assertEqual(board.formats, {TEXT: b"new copy"})
+        shortcut.assert_not_called()
 
     def run_paste(self, board: FakeBoard, *, delay: float | None = 0.02, **kwargs):
         session = FakeSession(board, self.clock, **{k: kwargs.pop(k) for k in list(kwargs) if k == "has_read_signal"})

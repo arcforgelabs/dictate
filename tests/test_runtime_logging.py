@@ -58,6 +58,27 @@ def _read(path: Path) -> str:
         return handle.read()
 
 
+class UnavailableTerminalTests(unittest.TestCase):
+    def test_startup_survives_an_invalid_terminal_handle(self) -> None:
+        for operation in ("write", "flush"):
+            with (
+                self.subTest(operation=operation),
+                tempfile.TemporaryDirectory() as temp_dir,
+                _isolated_log_dirs(temp_dir) as log_dir,
+                patch("sys.stderr", new_callable=StringIO) as stderr,
+                patch.object(stderr, operation, side_effect=OSError(22, "Invalid argument")),
+            ):
+                def run() -> int:
+                    runtime_logging.echo_dictated_text("Typed", "test transcript")
+                    return 0
+
+                self.assertEqual(runtime_logging.run_with_startup_logging(run), 0)
+                log = _read(log_dir / "latest.log")
+                self.assertIn("dictate: startup at", log)
+                self.assertIn("Typed: [15 characters, not logged]", log)
+                self.assertNotIn("test transcript", log)
+
+
 class LegacyLogScrubTests(unittest.TestCase):
     def test_old_format_lines_redacted_and_others_untouched(self) -> None:
         self.assertEqual(runtime_logging.redact_dictated_text(OLD_FORMAT_LOG), SCRUBBED_LOG)

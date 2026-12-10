@@ -35,6 +35,8 @@ ONEFILE = os.environ.get("DICTATE_ONEFILE") == "1"
 WINDOWED = os.name == "nt"
 
 datas, binaries, hiddenimports = [], [], []
+if WINDOWED:
+    datas.append((os.path.join(SPECPATH, "../src/dictate/wsl_bridge_linux.py"), "."))
 
 # The native-heavy packages PyInstaller's stock hooks don't fully capture.
 for pkg in ("onnxruntime", "huggingface_hub"):

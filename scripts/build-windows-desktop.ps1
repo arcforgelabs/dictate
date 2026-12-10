@@ -14,11 +14,13 @@
 #   powershell -ExecutionPolicy Bypass -File .\scripts\build-windows-desktop.ps1
 #   $env:DICTATE_BUNDLES = "msi"; .\scripts\build-windows-desktop.ps1
 #   $env:DICTATE_BUNDLES = "no-bundle"; .\scripts\build-windows-desktop.ps1
+#   .\scripts\build-windows-desktop.ps1 -WithInlineText  # x64 Visual Studio Developer PowerShell
 
 [CmdletBinding()]
 param(
     [string]$Python = "python",
-    [string]$Bundles = $env:DICTATE_BUNDLES
+    [string]$Bundles = $env:DICTATE_BUNDLES,
+    [switch]$WithInlineText
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,7 +31,10 @@ $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $Root
 
 if ([string]::IsNullOrWhiteSpace($Bundles)) {
-    $Bundles = "msi,nsis"
+    $Bundles = if ($WithInlineText) { "nsis" } else { "msi,nsis" }
+}
+if ($WithInlineText -and $Bundles -ne "nsis") {
+    throw "The Windows live text installer uses the system-wide NSIS bundle."
 }
 $NoBundle = $Bundles -in @("none", "no-bundle", "unbundled")
 
@@ -136,6 +141,13 @@ Copy-Item (Join-Path $EngineDist "*") $StageDir -Recurse -Force
 if (-not (Test-Path (Join-Path $StageDir "_internal") -PathType Container)) {
     throw "Staging did not copy the engine runtime folder to $StageDir\_internal"
 }
+if ($WithInlineText) {
+    $NativeBuild = Join-Path $Root "packaging\build\windows-tsf"
+    $LiveDll = & (Join-Path $Root "packaging\windows-tsf\build.ps1") -OutputDirectory $NativeBuild |
+        Where-Object { $_ -is [IO.FileInfo] }
+    $LiveResources = New-Item -ItemType Directory -Path (Join-Path $StageDir "text-service") -Force
+    Copy-Item -LiteralPath $LiveDll.FullName -Destination $LiveResources.FullName
+}
 $TauriConfigPath = Join-Path $Root "ui-shell\src-tauri\tauri.conf.json"
 $PackageVersion = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
 $Distribution = @{ distribution = "direct"; packageVersion = $PackageVersion } | ConvertTo-Json -Compress
@@ -185,7 +197,11 @@ try {
     if ($NoBundle) {
         Invoke-Native "building Tauri executable" "npm" @("run", "tauri", "--", "build", "--no-bundle")
     } else {
-        Invoke-Native "building Tauri packages" "npm" @("run", "tauri", "--", "build", "--bundles", $Bundles)
+        $Arguments = @("run", "tauri", "--", "build", "--bundles", $Bundles)
+        if ($WithInlineText) {
+            $Arguments += @("--config", "src-tauri/tauri.inline-windows.conf.json")
+        }
+        Invoke-Native "building Tauri packages" "npm" $Arguments
     }
 } finally {
     Pop-Location

@@ -25,7 +25,7 @@ from dictate.doctor import (
 from dictate.outputs import (
     OutputError, OutputTargetUnavailable, WindowsTextOutput, detect_session_type, resolve_typing_backend,
 )
-from dictate.windows_focus import NoWritableFocus, _is_writable
+from dictate.windows_focus import FocusedEditor, NoWritableFocus, _is_writable
 from dictate.preflight import PreflightReport, _check_microphone
 from dictate.startup import set_startup_enabled, startup_enabled, startup_entry_path
 from dictate.windows_tray import (
@@ -84,13 +84,34 @@ class WindowsPlatformTests(unittest.TestCase):
                 send.assert_called_once_with("Dictation stays off the clipboard.")
                 clipboard.assert_not_called()
 
+    def test_wsl_window_routes_to_the_bridge_without_native_input_fallback(self) -> None:
+        from dictate.wsl_bridge_windows import UnavailableWslRecording
+
+        with (
+            patch("dictate.wsl_bridge_windows.sys.platform", "win32"),
+            patch("dictate.windows_focus._foreground_window", return_value=19),
+            patch("dictate.wsl_bridge_windows._window_title", return_value="Editor (Ubuntu)"),
+            patch("dictate.wsl_bridge_windows._registered_distribution", return_value=True),
+            patch("dictate.wsl_bridge_windows.WslRecording", return_value=UnavailableWslRecording()) as bind,
+            patch("dictate.windows_text.send_text") as send,
+            patch("dictate.outputs.default_clipboard_keeper") as clipboard,
+        ):
+            recording = WindowsTextOutput(inline_enabled=True).for_recording()
+            bind.assert_called_once_with(19, "Editor (Ubuntu)", "Editor", "Ubuntu")
+            recording.preview("private draft")
+            with self.assertRaises(OutputTargetUnavailable):
+                recording.send("Final words")
+            recording.close()
+            send.assert_not_called()
+            clipboard.assert_not_called()
+
     def test_windows_text_uses_literal_utf16_input(self) -> None:
         with (
             patch("ctypes.WinDLL", create=True) as win_dll,
             patch("dictate.windows_text.sleep") as pause,
             patch("dictate.windows_text.focused_editor") as guard,
         ):
-            guard.return_value.__enter__.return_value.return_value = True
+            guard.return_value.__enter__.return_value = FocusedEditor(0, lambda: True)
             driver = win_dll.return_value.SendInput
             driver.side_effect = lambda count, events, size: count
             WindowsTextOutput().send("A\n\U0001f680")
@@ -115,10 +136,41 @@ class WindowsPlatformTests(unittest.TestCase):
             patch("ctypes.WinDLL", create=True) as win_dll,
             patch("dictate.windows_text.focused_editor") as guard,
         ):
-            guard.return_value.__enter__.return_value.return_value = True
+            guard.return_value.__enter__.return_value = FocusedEditor(0, lambda: True)
             win_dll.return_value.SendInput.return_value = 0
             with self.assertRaisesRegex(OutputError, "accepted 0 of 2"):
                 WindowsTextOutput().send("a")
+
+    def test_windows_native_editor_uses_one_undoable_edit(self) -> None:
+        for dispatched in (True, False):
+            with (
+                self.subTest(dispatched=dispatched),
+                patch("ctypes.WinDLL", create=True) as win_dll,
+                patch("dictate.windows_text.focused_editor") as guard,
+            ):
+                def get_class(hwnd, name, size):
+                    name.value = "RichEditD2DPT"
+                    return len(name.value)
+
+                def get_focus(thread, info):
+                    info._obj.focus = 123
+                    return True
+
+                guard.return_value.__enter__.return_value = FocusedEditor(123, lambda: True)
+                api = win_dll.return_value
+                api.GetClassNameW.side_effect = get_class
+                api.IsWindowUnicode.return_value = True
+                api.GetWindowLongW.return_value = 0
+                api.GetGUIThreadInfo.side_effect = get_focus
+                api.SendMessageTimeoutW.return_value = dispatched
+                if dispatched:
+                    WindowsTextOutput().send("Fast text\n🚀")
+                else:
+                    with self.assertRaisesRegex(OutputTargetUnavailable, "could not confirm"):
+                        WindowsTextOutput().send("Fast text\n🚀")
+                api.SendMessageTimeoutW.assert_called_once()
+                self.assertEqual(api.SendMessageTimeoutW.call_args.args[:4], (123, 0x00C2, 1, "Fast text\r\n🚀"))
+                api.SendInput.assert_not_called()
 
     def test_windows_text_never_injects_into_an_unconfirmed_target(self) -> None:
         with (
@@ -130,16 +182,23 @@ class WindowsPlatformTests(unittest.TestCase):
         win_dll.return_value.SendInput.assert_not_called()
 
     def test_windows_text_stops_injecting_when_focus_changes(self) -> None:
+        for framework, expected_events in (("", 2), ("Chrome", 128)):
+            with self.subTest(framework=framework):
+                self._check_windows_text_stops_injecting(framework, expected_events)
+
+    def _check_windows_text_stops_injecting(self, framework: str, expected_events: int) -> None:
         with (
             patch("ctypes.WinDLL", create=True) as win_dll,
             patch("dictate.windows_text.focused_editor") as guard,
         ):
-            guard.return_value.__enter__.return_value.side_effect = (True, False)
+            checks = iter((True, False))
+            guard.return_value.__enter__.return_value = FocusedEditor(0, lambda: next(checks), framework)
             driver = win_dll.return_value.SendInput
-            driver.return_value = 2
+            driver.side_effect = lambda count, events, size: count
             with self.assertRaisesRegex(OutputTargetUnavailable, "Focus changed"):
-                WindowsTextOutput().send("ab")
+                WindowsTextOutput().send("a" * 80)
             driver.assert_called_once()
+            self.assertEqual(driver.call_args.args[0], expected_events)
             self.assertEqual(driver.call_args.args[1][0].data.keyboard.scan_code, ord("a"))
 
     def test_windows_guard_requires_a_writable_focused_standard_text_control(self) -> None:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import sys
 import threading
 import time
@@ -55,11 +56,17 @@ _HANDLE_FORMATS = {
 }
 # OLE's own plumbing: points at the source app's live data object. Copying it
 # would make a later paste talk to that object instead of the saved formats.
-_SKIPPED_NAMES = {"DataObject", "Ole Private Data"}
+_OLE_TRANSPORT_FORMATS = {"DataObject", "Ole Private Data"}
 
 EXCLUDE_FROM_MONITORS = "ExcludeClipboardContentFromMonitorProcessing"
 CAN_INCLUDE_IN_HISTORY = "CanIncludeInClipboardHistory"
 CAN_UPLOAD_TO_CLOUD = "CanUploadToCloudClipboard"
+_SCREENSHOT_FORMATS = {"PNG", EXCLUDE_FROM_MONITORS, CAN_INCLUDE_IN_HISTORY, CAN_UPLOAD_TO_CLOUD}
+_DIB_FORMATS = {CF_DIB, CF_DIBV5}
+_BI_RGB = 0
+_BI_BITFIELDS = 3
+_PROFILE_LINKED = 0x4C494E4B
+_PROFILE_EMBEDDED = 0x4D424544
 
 WM_RENDERFORMAT = 0x0305
 WM_RENDERALLFORMATS = 0x0306
@@ -80,6 +87,49 @@ def format_is_copyable(fmt: int) -> bool:
     if fmt in _HANDLE_FORMATS:
         return False
     return not CF_PRIVATEFIRST <= fmt <= CF_GDIOBJLAST
+
+
+def _has_screenshot_pixels(item: ClipboardItem) -> bool:
+    if item.format not in _DIB_FORMATS or len(item.data) < 40:
+        return False
+    header, width, height, planes, depth, compression = struct.unpack_from("<IiiHHI", item.data)
+    if (header not in (40, 108, 124) or header > len(item.data)
+            or (item.format == CF_DIBV5 and header != 124)
+            or width <= 0 or height == 0 or planes != 1 or depth not in (24, 32)
+            or compression not in (_BI_RGB, _BI_BITFIELDS)):
+        return False
+    # Only accept direct-color layouts with pixels immediately after the header/masks.
+    if struct.unpack_from("<I", item.data, 32)[0] != 0:
+        return False
+    if header == 124 and struct.unpack_from("<I", item.data, 56)[0] in (_PROFILE_LINKED, _PROFILE_EMBEDDED):
+        return False
+    pixel_offset = header
+    if compression == _BI_BITFIELDS:
+        if depth != 32 or len(item.data) < 52:
+            return False
+        red, green, blue = struct.unpack_from("<III", item.data, 40)
+        if not (red and green and blue) or (red & green) or (red & blue) or (green & blue):
+            return False
+        pixel_offset = max(header, 52)
+    stride = ((width * depth + 31) // 32) * 4
+    return len(item.data) >= pixel_offset + stride * abs(height)
+
+
+def _restorable_snapshot(items: list[ClipboardItem], skipped: list[tuple[int, str]]) -> bool:
+    if not skipped:
+        return True
+    # Windows regenerates CF_BITMAP from a saved DIB. A static screenshot
+    # does not need OLE's live data object, as long as every payload format
+    # was copied. Leave other OLE payloads alone.
+    if not any(item.format in _DIB_FORMATS for item in items):
+        return False
+    if not all(
+        _has_screenshot_pixels(item) if item.format in _DIB_FORMATS
+        else item.name in _SCREENSHOT_FORMATS and (item.name != "PNG" or bool(item.data))
+        for item in items
+    ):
+        return False
+    return all(fmt == CF_BITMAP or name in _OLE_TRANSPORT_FORMATS for fmt, name in skipped)
 
 
 class ClipboardBusyError(OSError):
@@ -351,10 +401,15 @@ class WindowsClipboardSession:
     settle_seconds = 0.05
     handles_primary = False
 
-    def __init__(self, *, target_pids: Callable[[], set[int]] | None = None) -> None:
+    def __init__(
+        self, *, target_pids: Callable[[], set[int]] | None = None,
+        require_complete_snapshot: bool = False,
+    ) -> None:
         self._win = api()
         _ensure_window_class(self._win)
         self._target_pids = target_pids or foreground_pids
+        self._require_complete_snapshot = require_complete_snapshot
+        self._snapshot_sequence: int | None = None
         self._text: str | None = None
         self._armed = False
         self._restoring = False
@@ -396,7 +451,7 @@ class WindowsClipboardSession:
         self._open()
         try:
             items: list[ClipboardItem] = []
-            skipped = 0
+            skipped: list[tuple[int, str]] = []
             fmt = 0
             while True:
                 ctypes.set_last_error(0)  # type: ignore[attr-defined]
@@ -408,10 +463,13 @@ class WindowsClipboardSession:
                     break
                 item = self._copy_format(fmt)
                 if item is None:
-                    skipped += 1
+                    skipped.append((fmt, _format_name(win, fmt)))
                 else:
                     items.append(item)
-            return WindowsSnapshot(tuple(items), skipped)
+            if self._require_complete_snapshot and not _restorable_snapshot(items, skipped):
+                raise ClipboardBusyError("the clipboard contains formats that cannot be restored")
+            self._snapshot_sequence = int(win.GetClipboardSequenceNumber())
+            return WindowsSnapshot(tuple(items), len(skipped))
         finally:
             win.CloseClipboard()
 
@@ -420,7 +478,7 @@ class WindowsClipboardSession:
         if not format_is_copyable(fmt):
             return None
         name = _format_name(win, fmt)
-        if name in _SKIPPED_NAMES:
+        if name in _OLE_TRANSPORT_FORMATS:
             return None
         handle = win.GetClipboardData(fmt)
         if not handle:
@@ -448,6 +506,9 @@ class WindowsClipboardSession:
 
             raise OutputError(f"clipboard command failed: {exc}") from exc
         try:
+            if (self._require_complete_snapshot and self._snapshot_sequence
+                    != int(win.GetClipboardSequenceNumber())):
+                raise ClipboardBusyError("the clipboard changed before the paste")
             if not win.EmptyClipboard():
                 raise _last_error()
             # Delayed rendering: Windows asks this window for the text when an
@@ -464,13 +525,19 @@ class WindowsClipboardSession:
         handle = _hglobal_from_bytes(self._win, data)
         if not self._win.SetClipboardData(fmt, handle):
             self._win.GlobalFree(handle)
+            if self._require_complete_snapshot:
+                raise _last_error()
 
     def _set_item(self, item: ClipboardItem) -> None:
         win = self._win
         if item.kind == "emf":
             handle = win.SetEnhMetaFileBits(len(item.data), item.data)
-            if handle and not win.SetClipboardData(int(item.format), handle):
+            if handle and win.SetClipboardData(int(item.format), handle):
+                return
+            if handle:
                 win.DeleteEnhMetaFile(handle)
+            if self._require_complete_snapshot:
+                raise _last_error()
             return
         self._set_bytes(int(item.format), item.data)
 
@@ -570,12 +637,18 @@ class WindowsClipboardSession:
                 raise _last_error()
             # Emptying dropped the delayed text; nothing is left to render.
             self._text = None
+            failure = None
             for item in snapshot.items:
-                self._set_item(item)
+                try:
+                    self._set_item(item)
+                except OSError as error:
+                    failure = error
             if snapshot.items and not any(i.name == EXCLUDE_FROM_MONITORS for i in snapshot.items):
                 # The saved contents were recorded when they were first copied;
                 # do not add them to Win+V history a second time.
                 self._set_bytes(win.RegisterClipboardFormatW(EXCLUDE_FROM_MONITORS), b"\0\0\0\0")
+            if failure is not None:
+                raise failure
         finally:
             win.CloseClipboard()
             self._restoring = False
