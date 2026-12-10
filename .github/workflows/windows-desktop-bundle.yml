@@ -70,6 +70,8 @@ jobs:
           try {
             .\bridge-test.exe --register
             if ($LASTEXITCODE -ne 0) { throw 'Speech profile registration failed' }
+            $profilePath = 'HKLM:\SOFTWARE\Microsoft\CTF\TIP\{CDA7C04F-792D-4CBD-AC18-58E131A2AF3A}'
+            Get-ChildItem -LiteralPath $profilePath -Recurse -ErrorAction Continue | Select-Object -ExpandProperty Name
             .\bridge-test.exe --registered
             if ($LASTEXITCODE -ne 0) { throw 'Speech profile activation or inline composition failed' }
           } finally {
