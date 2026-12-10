@@ -70,12 +70,13 @@ def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
     wix_version = _msi_safe_version(version)
     changes: list[tuple[Path, str, str]] = []
 
-    changes.append(
-        _json_change(
-            ROOT / "ui" / "package-lock.json",
-            lambda data: _set_package_lock_versions(data, version),
+    for directory in ("ui", "ui-shell"):
+        changes.append(
+            _json_change(
+                ROOT / directory / "package-lock.json",
+                lambda data: _set_package_lock_versions(data, version),
+            )
         )
-    )
 
     regex_replacements = {
         ROOT / "package.json": [(r'(?m)^  "version": "[^"]+",', f'  "version": "{version}",')],
@@ -105,24 +106,6 @@ def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
         ],
         ROOT / "update.ps1": [
             (r'\$DictateVersion = "[^"]+"', f'$DictateVersion = "{version}"')
-        ],
-        ROOT / "install-windows.ps1": [
-            (
-                r'New-ItemProperty -Force -Path \$keyPath -Name "DisplayVersion" -Value "[^"]+"',
-                f'New-ItemProperty -Force -Path $keyPath -Name "DisplayVersion" -Value "{version}"',
-            )
-        ],
-        ROOT / "scripts" / "windows-user-smoke.ps1": [
-            (
-                r'\$entry\.DisplayVersion -eq "[^"]+"',
-                f'$entry.DisplayVersion -eq "{version}"',
-            )
-        ],
-        ROOT / "src" / "dictate" / "doctor.py": [
-            (
-                r"New-ItemProperty -Force -Path \$keyPath -Name 'DisplayVersion' -Value '[^']+'",
-                f"New-ItemProperty -Force -Path $keyPath -Name 'DisplayVersion' -Value '{version}'",
-            )
         ],
         ROOT / "ui" / "src" / "App.jsx": [
             (r'const DEFAULT_VERSION = "[^"]+";', f'const DEFAULT_VERSION = "{version}";')

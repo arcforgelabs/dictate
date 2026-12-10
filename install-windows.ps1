@@ -297,13 +297,14 @@ function Install-StartupShortcut {
 function Register-InstalledApp {
     param(
         [string]$InstallLocation,
-        [string]$DisplayIcon
+        [string]$DisplayIcon,
+        [string]$Version
     )
 
     $keyPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dictate"
     New-Item -Force -Path $keyPath | Out-Null
     New-ItemProperty -Force -Path $keyPath -Name "DisplayName" -Value "Dictate" -PropertyType String | Out-Null
-    New-ItemProperty -Force -Path $keyPath -Name "DisplayVersion" -Value "2026.10.3" -PropertyType String | Out-Null
+    New-ItemProperty -Force -Path $keyPath -Name "DisplayVersion" -Value $Version -PropertyType String | Out-Null
     New-ItemProperty -Force -Path $keyPath -Name "Publisher" -Value "Arc Forge Labs" -PropertyType String | Out-Null
     New-ItemProperty -Force -Path $keyPath -Name "InstallLocation" -Value $InstallLocation -PropertyType String | Out-Null
     if (Test-Path $DisplayIcon) {
@@ -444,7 +445,11 @@ $wscript = Join-Path $env:WINDIR "System32\wscript.exe"
 $trayArgs = "`"$trayVbs`""
 Install-StartMenuShortcut -TargetPath $wscript -Arguments $trayArgs -WorkingDirectory $PSScriptRoot
 Install-StartupShortcut -TargetPath $wscript -Arguments $trayArgs -WorkingDirectory $PSScriptRoot
-Register-InstalledApp -InstallLocation $PSScriptRoot -DisplayIcon (Join-Path $PSScriptRoot "assets\dictate.ico")
+$installedVersion = (& $venvPython -c "from dictate.version import RELEASE_VERSION; print(RELEASE_VERSION)")
+if ($LASTEXITCODE -ne 0 -or -not $installedVersion) {
+    throw "Could not read the installed Dictate version."
+}
+Register-InstalledApp -InstallLocation $PSScriptRoot -DisplayIcon (Join-Path $PSScriptRoot "assets\dictate.ico") -Version $installedVersion
 
 if (-not $NoPrepareTurbo) {
     # Keep the legacy switch name for installer compatibility, but prepare the

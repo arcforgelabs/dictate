@@ -66,11 +66,7 @@ Require-Command "npm"
 Require-Command "cargo"
 
 Write-Host "building the front-end (ui/ -> dist/)"
-try {
-    Invoke-Native "installing UI dependencies with npm ci" "npm" @("--prefix", "ui", "ci")
-} catch {
-    Invoke-Native "installing UI dependencies with npm install" "npm" @("--prefix", "ui", "install")
-}
+Invoke-Native "installing UI dependencies" "npm" @("--prefix", "ui", "ci")
 Invoke-Native "building UI assets" "npm" @("--prefix", "ui", "run", "build")
 
 $BuildVenv = Join-Path $Root "packaging\.build-venv-windows"
@@ -176,7 +172,7 @@ if ($LongestEnginePath.Length -gt $MaxEnginePathLength) {
 }
 
 Write-Host "ensuring the Tauri CLI is available"
-Invoke-Native "installing UI shell dependencies" "npm" @("--prefix", "ui-shell", "install")
+Invoke-Native "installing UI shell dependencies" "npm" @("--prefix", "ui-shell", "ci")
 Invoke-Native "checking Tauri CLI" "npm" @("--prefix", "ui-shell", "exec", "--", "tauri", "--version")
 
 if ($NoBundle) {
