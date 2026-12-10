@@ -139,6 +139,11 @@ class EditorWatch:
             return False
         return bool(element and tuple(element.GetRuntimeId()) == self._identity and not self._lost.is_set())
 
+    def current_window(self) -> int:
+        if self._lost.is_set() or self._closed.is_set() or self._identity is None:
+            return 0
+        return self._window if self._window == _foreground_window() else 0
+
     def close(self) -> None:
         self._closed.set()
 

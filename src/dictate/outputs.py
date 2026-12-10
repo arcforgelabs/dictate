@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from dictate.windows_focus import EditorWatch
+    from dictate.windows_tsf import InlineComposition
 
 
 class OutputError(RuntimeError):
@@ -232,21 +233,46 @@ class PynputOutput:
 class WindowsTextOutput:
     name: str = "windows-text"
     target: EditorWatch | None = None
+    composition: InlineComposition | None = None
+    inline_enabled: bool = False
 
     def for_recording(self) -> WindowsTextOutput:
         from dictate.windows_focus import EditorWatch
 
-        return WindowsTextOutput(target=EditorWatch())
+        return WindowsTextOutput(target=EditorWatch(), inline_enabled=self.inline_enabled)
 
     def close(self) -> None:
+        if self.composition is not None:
+            self.composition.close()
         if self.target is not None:
             self.target.close()
+
+    def preview(self, text: str) -> None:
+        if not self.inline_enabled:
+            return
+        from dictate.windows_tsf import InlineComposition
+
+        window = self.target.current_window() if self.target is not None else 0
+        if not window:
+            if self.composition is not None:
+                self.composition.close()
+            return
+        if self.composition is None:
+            self.composition = InlineComposition(window)
+        try:
+            self.composition.update(text)
+        except (OSError, UnicodeError):
+            self.composition.close()
 
     def send(self, text: str) -> None:
         from dictate.windows_focus import NoWritableFocus
         from dictate.windows_text import send_text
 
         try:
+            if self.composition is not None and self.composition.published:
+                if self.target is None or not self.target.current_window() or not self.composition.update(text, final=True):
+                    raise OutputTargetUnavailable("The inline draft is no longer editable.")
+                return
             if self.target is None:
                 send_text(text)
             else:
@@ -303,7 +329,9 @@ def resolve_typing_backend(preferred: str = "auto") -> TextOutput:
     session = detect_session_type()
     if session == "windows":
         if preferred in {"auto", "pynput"}:
-            return WindowsTextOutput()
+            from dictate.windows_tsf import activate_text_service
+
+            return WindowsTextOutput(inline_enabled=activate_text_service())
         raise BackendUnavailableError(f"typing backend '{preferred}' is unavailable on Windows")
     if preferred != "auto":
         if preferred == "pynput":

@@ -326,17 +326,17 @@ class DaemonHistoryTests(unittest.TestCase):
 
         from dictate.daemon import Daemon, SAMPLE_RATE
         from dictate.outputs import WindowsTextOutput
-        from dictate.windows_focus import NoWritableFocus
 
         class TestRecorder(_SilenceHookRecorder):
             def stop(self) -> np.ndarray:
                 self.is_recording = False
-                return np.ones(3 * SAMPLE_RATE, dtype=np.float32)
+                return np.ones(4 * SAMPLE_RATE, dtype=np.float32)
 
         stt = _ChunkingStt({
             SAMPLE_RATE: "Let us meet again.",
             2 * SAMPLE_RATE: "Let us meet at four.",
             3 * SAMPLE_RATE: "Let us meet at four for the review.",
+            4 * SAMPLE_RATE: "Let us meet at four for the review tomorrow.",
         })
         stt.capabilities = SttCapabilities(supports_live_preview=True)
         events, statuses = [], []
@@ -344,11 +344,16 @@ class DaemonHistoryTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("dictate.windows_focus.EditorWatch") as bind_editor,
-            patch("dictate.windows_text.send_text", side_effect=NoWritableFocus("The original text field lost focus.")) as send,
+            patch("dictate.windows_tsf.InlineComposition") as open_draft,
+            patch("dictate.windows_text.send_text") as send,
         ):
+            target = bind_editor.return_value
+            target.current_window.return_value = 12
+            draft = open_draft.return_value
+            draft.published = True
             store = HistoryStore(path=Path(tmp) / "h.json")
             daemon = Daemon(
-                stt, output=WindowsTextOutput(), history_store=store, recorder=recorder,
+                stt, output=WindowsTextOutput(inline_enabled=True), history_store=store, recorder=recorder,
                 transcript_callback=events.append, status_callback=statuses.append,
             )
             self.assertTrue(daemon._start_recording())
@@ -358,18 +363,28 @@ class DaemonHistoryTests(unittest.TestCase):
             recorder.emit_samples(np.ones(SAMPLE_RATE, dtype=np.float32))
             self.assertTrue(daemon._process_live_preview())
             self.assertEqual(store.load(), [])
+            target.current_window.return_value = 0
+            recorder.emit_samples(np.ones(SAMPLE_RATE, dtype=np.float32))
+            self.assertTrue(daemon._process_live_preview())
+            self.assertTrue(recorder.is_recording)
             daemon._finalize_recording()
             daemon._handle_final_chunk(daemon._audio_queue.get_nowait())
 
-            self.assertEqual(stt.calls, [SAMPLE_RATE, 2 * SAMPLE_RATE, 3 * SAMPLE_RATE])
+            self.assertEqual(stt.calls, [SAMPLE_RATE, 2 * SAMPLE_RATE, 3 * SAMPLE_RATE, 4 * SAMPLE_RATE])
             self.assertEqual([(ev["phase"], ev["text"]) for ev in events], [
                 ("partial", "Let us meet again."),
                 ("partial", "Let us meet at four."),
-                ("final", "Let us meet at four for the review."),
+                ("partial", "Let us meet at four for the review."),
+                ("final", "Let us meet at four for the review tomorrow."),
             ])
-            self.assertEqual([entry.text for entry in store.load()], ["Let us meet at four for the review."])
-            send.assert_called_once_with("Let us meet at four for the review.", bind_editor.return_value)
-            bind_editor.return_value.close.assert_called_once()
+            self.assertEqual([entry.text for entry in store.load()], ["Let us meet at four for the review tomorrow."])
+            open_draft.assert_called_once_with(12)
+            self.assertEqual([call.args for call in draft.update.call_args_list], [
+                ("Let us meet again.",), ("Let us meet at four.",),
+            ])
+            send.assert_not_called()
+            self.assertEqual(draft.close.call_count, 2)
+            target.close.assert_called_once()
             self.assertIn("Saved in Dictate history.", statuses[-1])
 
     def test_recording_callback_tracks_capture_start_and_stop(self) -> None:

@@ -594,7 +594,7 @@ class Daemon:
                     preview_enabled = (
                         mode == "dictation"
                         and isinstance(self.output, WindowsTextOutput)
-                        and self.transcript_callback is not None
+                        and (self.transcript_callback is not None or self.output.inline_enabled)
                         and stt.capabilities.supports_live_preview
                         and not streaming_enabled
                     )
@@ -857,6 +857,11 @@ class Daemon:
                 self._surface_transcript(
                     phase="partial", text=text, sequence=sequence, recording_id=preview.recording_id, stale=False,
                 )
+                with self._queue_lock:
+                    output = self._recording_outputs.get(preview.recording_id)
+                inline = preview.inline_text(result.text, is_tail)
+                if output is not None and inline:
+                    output.preview(inline)
         return True
 
     def _take_next_final_chunk(self) -> AudioChunk | None | object:
