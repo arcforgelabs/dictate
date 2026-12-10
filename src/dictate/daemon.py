@@ -29,7 +29,8 @@ from dictate.hotkey_backend import (
     create_hotkey_backend,
 )
 from dictate.lexicon import LexiconMode
-from dictate.outputs import OutputTargetUnavailable, TextOutput
+from dictate.live_preview import LiveDictationPreview
+from dictate.outputs import OutputTargetUnavailable, TextOutput, WindowsTextOutput
 from dictate.runtime_logging import echo_dictated_text
 from dictate.stt import SpeechToText, TranscriptSegment
 
@@ -134,6 +135,8 @@ class Daemon:
         self._note_streaming_recordings: set[int] = set()
         # Step timings of dictations between key release and the paste.
         self._recording_timings: dict[int, DictationTiming] = {}
+        self._recording_outputs: dict[int, WindowsTextOutput] = {}
+        self._live_preview: LiveDictationPreview | None = None
         self._terminal_recordings: set[int] = set()
         self._terminal_recording_order: deque[int] = deque()
         self._active_recording_id: int | None = None
@@ -539,6 +542,11 @@ class Daemon:
                 pass
 
         self._queue_stop_signal()
+        with self._queue_lock:
+            outputs = list(self._recording_outputs.values())
+            self._recording_outputs.clear()
+        for output in outputs:
+            output.close()
 
     def _start_recording(self, mode: RecordingMode = "dictation") -> bool:
         with self._recorder_control_lock:
@@ -562,6 +570,10 @@ class Daemon:
                     self._recording_generation += 1
                     self._active_recording_id = self._recording_generation
                     recording_id = self._active_recording_id
+                    if mode == "dictation" and isinstance(self.output, WindowsTextOutput):
+                        output = self.output.for_recording()
+                        with self._queue_lock:
+                            self._recording_outputs[recording_id] = output
                     with self._engine_lock:
                         stt = self.engine.stt
                         # Notes and dictation stream chunks only on a backend that can
@@ -579,7 +591,15 @@ class Daemon:
                         stt_id = id(stt)
                         note_provider = stt.backend_name
                         note_model = getattr(stt, "model_name", "") or ""
+                    preview_enabled = (
+                        mode == "dictation"
+                        and isinstance(self.output, WindowsTextOutput)
+                        and self.transcript_callback is not None
+                        and stt.capabilities.supports_live_preview
+                        and not streaming_enabled
+                    )
                     with self._queue_lock:
+                        self._live_preview = LiveDictationPreview(recording_id, SAMPLE_RATE) if preview_enabled else None
                         self._recording_parts[self._active_recording_id] = []
                         self._recording_chunk_counts[self._active_recording_id] = 0
                         self._recording_modes[self._active_recording_id] = mode
@@ -678,10 +698,11 @@ class Daemon:
                 failed = recording_id is not None and self._is_recording_failed(recording_id)
             if recording_id is None:
                 return
-            if mode == "dictation" and not failed:
-                with self._queue_lock:
-                    if self._recording_session_known_locked(recording_id):
-                        self._recording_timings[recording_id] = timing
+            with self._queue_lock:
+                if self._live_preview is not None and self._live_preview.recording_id == recording_id:
+                    self._live_preview = None
+                if mode == "dictation" and not failed and self._recording_session_known_locked(recording_id):
+                    self._recording_timings[recording_id] = timing
             try:
                 audio = self.recorder.stop()
             except AudioCaptureError as exc:
@@ -810,6 +831,8 @@ class Daemon:
                 if final_chunk is None:
                     break
                 if final_chunk is _FINAL_CHUNK_EMPTY:
+                    if self._process_live_preview():
+                        continue
                     # Woken as soon as either queue gets work; the clip queued
                     # on key release used to wait for this poll (up to 100 ms).
                     self._work_ready.wait(WORKER_IDLE_POLL_SECONDS)
@@ -817,6 +840,24 @@ class Daemon:
                 self._handle_final_chunk(final_chunk)
                 continue
             self._handle_partial_chunk(chunk)
+
+    def _process_live_preview(self) -> bool:
+        preview = self._live_preview
+        if preview is None:
+            return False
+        snapshot = preview.take()
+        if snapshot is None:
+            return False
+        sequence, audio, is_tail = snapshot
+        result = self._decode_recording_audio(preview.recording_id, audio, preview=True)
+        if self._live_preview is preview and result is not None and result.status == "ok" and result.text:
+            text = ("… " if is_tail else "") + result.text
+            if text != preview.last_text:
+                preview.last_text = text
+                self._surface_transcript(
+                    phase="partial", text=text, sequence=sequence, recording_id=preview.recording_id, stale=False,
+                )
+        return True
 
     def _take_next_final_chunk(self) -> AudioChunk | None | object:
         try:
@@ -989,6 +1030,9 @@ class Daemon:
     def _on_recording_samples(self, samples: np.ndarray) -> None:
         self._emit_audio_level(samples)
         self._track_note_silence(samples)
+        preview = self._live_preview
+        if preview is not None and preview.add(samples):
+            self._work_ready.set()
 
     def _emit_audio_level(self, samples: np.ndarray) -> None:
         if self.audio_level_callback is None:
@@ -1419,6 +1463,7 @@ class Daemon:
             return
         with self._queue_lock:
             timing = self._recording_timings.pop(recording_id, None)
+            recording_output = self._recording_outputs.pop(recording_id, None)
         self._clear_recording_state(recording_id)
         step_started = time.perf_counter()
         history_saved = False
@@ -1432,19 +1477,6 @@ class Daemon:
         if timing is not None:
             timing.history_s = time.perf_counter() - step_started
 
-        step_started = time.perf_counter()
-        try:
-            clipboard = self.output.send(assembled_text)
-        except OutputTargetUnavailable as exc:
-            self._report_missing_output_target(exc, history_saved)
-            return
-        except Exception as exc:  # noqa: BLE001
-            print(f"\r  Output backend failed ({self.output.name}): {exc}", file=sys.stderr)
-            return
-        if timing is not None:
-            timing.paste_s = time.perf_counter() - step_started
-            timing.mark_typed()
-
         self._surface_transcript(
             phase="final",
             text=assembled_text,
@@ -1452,6 +1484,25 @@ class Daemon:
             recording_id=recording_id,
             stale=False,
         )
+        step_started = time.perf_counter()
+        output = recording_output if recording_output is not None else self.output
+        try:
+            if isinstance(output, WindowsTextOutput) and recording_output is None:
+                raise OutputTargetUnavailable("The original text field is unavailable.")
+            clipboard = output.send(assembled_text)
+        except OutputTargetUnavailable as exc:
+            self._report_missing_output_target(exc, history_saved)
+            return
+        except Exception as exc:  # noqa: BLE001
+            print(f"\r  Output backend failed ({output.name}): {exc}", file=sys.stderr)
+            return
+        finally:
+            if recording_output is not None:
+                recording_output.close()
+        if timing is not None:
+            timing.paste_s = time.perf_counter() - step_started
+            timing.mark_typed()
+
         echo_dictated_text("Typed", assembled_text)
         if timing is not None:
             self._log_dictation_timing(timing, clipboard)
@@ -1556,6 +1607,9 @@ class Daemon:
             self._recording_prompt_tails.pop(recording_id, None)
             self._note_streaming_recordings.discard(recording_id)
             self._recording_timings.pop(recording_id, None)
+            output = self._recording_outputs.pop(recording_id, None)
+        if output is not None:
+            output.close()
         if note_id:
             try:
                 self.note_store.mark_failed(note_id, error=reason)
@@ -1599,6 +1653,8 @@ class Daemon:
 
     def _clear_recording_state(self, recording_id: int) -> None:
         with self._queue_lock:
+            if self._live_preview is not None and self._live_preview.recording_id == recording_id:
+                self._live_preview = None
             self._recording_parts.pop(recording_id, None)
             self._recording_chunk_counts.pop(recording_id, None)
             self._recording_final_chunks.discard(recording_id)
@@ -1775,16 +1831,18 @@ class Daemon:
         audio: np.ndarray,
         *,
         min_duration_s: float | None = None,
+        preview: bool = False,
     ) -> TranscriptionResult | None:
         duration = len(audio) / SAMPLE_RATE
         # The audio length, not how long the decode takes; that is in the
         # "Dictation timing" line once the text is pasted.
-        print(
-            f"\r  Transcribing {duration:.1f} s of audio...   ",
-            end="",
-            file=sys.stderr,
-            flush=True,
-        )
+        if not preview:
+            print(
+                f"\r  Transcribing {duration:.1f} s of audio...   ",
+                end="",
+                file=sys.stderr,
+                flush=True,
+            )
         with self._engine_lock:
             with self._queue_lock:
                 expected_stt_id = self._recording_stt_ids.get(recording_id)

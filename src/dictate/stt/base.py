@@ -23,6 +23,7 @@ class SttCapabilities:
     supports_language_hint: bool = True
     supports_word_timestamps: bool = False
     supports_streaming_chunks: bool = False
+    supports_live_preview: bool = False
 
 
 @dataclass(frozen=True, slots=True)

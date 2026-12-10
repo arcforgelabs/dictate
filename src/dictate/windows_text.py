@@ -7,7 +7,7 @@ from ctypes import wintypes
 from struct import iter_unpack
 from time import sleep
 
-from dictate.windows_focus import NoWritableFocus, focused_editor
+from dictate.windows_focus import EditorWatch, NoWritableFocus, focused_editor
 
 
 _INPUT_KEYBOARD = 1
@@ -47,14 +47,14 @@ class _Input(ctypes.Structure):
     _fields_ = [("kind", wintypes.DWORD), ("data", _InputData)]
 
 
-def send_text(text: str) -> None:
+def send_text(text: str, target: EditorWatch | None = None) -> None:
     if not text:
         return
     send_input = ctypes.WinDLL("user32", use_last_error=True).SendInput
     send_input.argtypes = (wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int)
     send_input.restype = wintypes.UINT
 
-    with focused_editor() as still_focused:
+    with focused_editor(target) as still_focused:
         for index, character in enumerate(text):
             if index:
                 sleep(_PACKET_INTERVAL_SECONDS)

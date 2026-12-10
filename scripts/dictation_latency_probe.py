@@ -1,23 +1,9 @@
 """Time Dictate's real dictation path from WAV files, without a microphone (#156).
 
-Builds the Daemon the app runs, with the Parakeet engine, its worker thread,
-recent history (in a temporary folder) and Dictate's paste output with its
-clipboard keeper. Only the microphone is replaced: a recorder that runs the
-same capture preprocessing over a WAV file on "key press" and hands the audio
-back on "key release". Each dictation then logs the same "Dictation timing"
-line the app writes to latest.log, and this script prints those lines and a
-JSON summary.
-
-Paste targets (--paste):
-
-- ``edit`` (Windows, default there): a hidden EDIT control in this process,
-  pasted with WM_PASTE, so no focused window is needed. Clipboard save, write
-  and restore are real.
-- ``keys``: the real paste keystroke into whatever window has focus.
-- ``none``: no output at all, for timing the decode path alone.
-
-The transcript is never printed. Use synthetic speech, e.g. Windows'
-System.Speech, as ``scripts/windows-first-run-smoke.ps1`` does.
+Runs the Parakeet engine and the production recording worker against a WAV
+file. The worker saves its transcript to temporary history and sends the
+result to a test sink. Each dictation emits the usual timing line and this
+script prints those timings and a JSON summary. Use synthetic speech fixtures.
 
 Usage:
     python scripts/dictation_latency_probe.py short.wav long.wav --runs 3 --json probe.json
@@ -37,7 +23,6 @@ import time
 import wave
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 
@@ -227,11 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("wavs", nargs="+", type=Path)
     parser.add_argument("--runs", type=int, default=3, help="dictations per clip (default 3)")
     parser.add_argument("--model", default="parakeet-tdt-0.6b-v2")
-    parser.add_argument(
-        "--paste",
-        choices=["edit", "keys", "none"],
-        default="edit" if sys.platform.startswith("win") else "none",
-    )
+    parser.add_argument("--paste", choices=["none"], default="none", help=argparse.SUPPRESS)
     parser.add_argument(
         "--intra-op-threads",
         type=int,
@@ -247,32 +228,18 @@ def main(argv: list[str] | None = None) -> int:
     stt, load_s = load_stt(args.model, args.intra_op_threads)
     print(f"model loaded in {load_s:.2f} s", flush=True)
 
-    from dictate.clipboard_keeper import default_clipboard_keeper
     from dictate.daemon import Daemon
     from dictate.history import HistoryStore
     from dictate.note_store import NoteStore
-    from dictate.outputs import ClipboardOutput, PasteOutput, PynputOutput
 
     capture = _LogCapture()
     results: list[dict[str, object]] = []
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        if args.paste == "none":
-            output: object = _NoOutput()
-        else:
-            output = PasteOutput(PynputOutput(), ClipboardOutput(), default_clipboard_keeper())
-        if args.paste == "edit":
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from windows_clipboard_smoke import EditControl
-
-            edit = EditControl()
-            stack.callback(edit.close)
-            stack.enter_context(patch("dictate.outputs._send_paste_shortcut", side_effect=edit.paste))
-
         recorder = WavRecorder()
         daemon = Daemon(
             stt,
-            output=output,  # type: ignore[arg-type]
+            output=_NoOutput(),
             history_store=HistoryStore(path=root / "history.json"),
             note_store=NoteStore(root / "notes"),
             recorder=recorder,
