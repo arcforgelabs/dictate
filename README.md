@@ -16,6 +16,10 @@ Dictate is an open-source personal app, developed when there is time.
 [Windows 11 packages](docs/desktop-packaging.md#windows-11-packages) are
 built in CI for testing and preparation for a Microsoft Store update.
 
+[Dictate website](https://arcforgelabs.github.io/dictate/) ·
+[Privacy policy](https://arcforgelabs.github.io/dictate/privacy/) ·
+[Terms](https://arcforgelabs.github.io/dictate/terms/)
+
 ## Install on Linux
 
 From a trusted checkout:

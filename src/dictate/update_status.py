@@ -26,11 +26,10 @@ LATEST_RELEASE_URL = "https://api.github.com/repos/arcforgelabs/dictate/releases
 LATEST_TAGS_URL = "https://api.github.com/repos/arcforgelabs/dictate/tags?per_page=1"
 NPM_PACKAGE_URL = "https://registry.npmjs.org/@arcforgelabs%2fdictate"
 RELEASE_DOWNLOAD_URL = "https://github.com/arcforgelabs/dictate/releases/download"
-# The repository is private, so its releases page 404s for users. Point the
-# in-app "open release" action at the public download page instead.
-RELEASES_URL = "https://arcforge.au/download/dictate"
+# The product page directs users to the supported install and update paths.
+RELEASES_URL = "https://arcforgelabs.github.io/dictate/"
 DOCUMENTATION_URL = "https://github.com/arcforgelabs/dictate#readme"
-TERMS_URL = "https://arcforge.au/terms"
+TERMS_URL = "https://arcforgelabs.github.io/dictate/terms/"
 STORE_UPDATES_URL = "ms-windows-store://downloadsandupdates"
 DISTRIBUTION_MARKER = "dictate-distribution.json"
 

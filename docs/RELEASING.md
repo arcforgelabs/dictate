@@ -14,6 +14,14 @@ an unsigned MSIX for the existing Microsoft Store product.
 Use Partner Center to submit a tested MSIX to the existing product after
 maintainer approval. Microsoft handles MSIX signing during Store certification.
 
+## Product site and policies
+
+[GitHub Pages](https://arcforgelabs.github.io/dictate/) hosts the product page,
+privacy policy and terms. Edit the policies in this repository. The
+[Pages workflow](../.github/workflows/dictate-pages.yml) publishes
+`site/` and those two policy files after the changes merge to `master`.
+Use the URLs in [the Store listing notes](msstore-listing.md) in Partner Center.
+
 ## Existing distributions
 
 Historical GitHub Releases, tags, assets, npm versions/dist-tags and Store

@@ -718,7 +718,7 @@ class WindowsPlatformTests(unittest.TestCase):
         self.assertIn("function Get-StartupShortcutPath", script)
         self.assertIn('$InitialAction -eq "Update"', script)
         self.assertIn("$startupCheck.Checked = Test-Path (Get-StartupShortcutPath)", script)
-        self.assertIn("https://arcforge.au/terms", script)
+        self.assertIn("https://arcforgelabs.github.io/dictate/terms/", script)
         self.assertIn("https://github.com/arcforgelabs/dictate#readme", script)
         self.assertIn("Please acknowledge the Dictate terms before continuing.", script)
         self.assertIn("update-windows.ps1", script)

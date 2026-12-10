@@ -1,11 +1,12 @@
-# Dictate Terms Source Copy
+---
+layout: default
+title: Dictate terms
+permalink: /terms/
+---
 
-Date: 2026-09-26
+# Dictate terms
 
-This is the repository source copy for a public Dictate terms page, proposed at
-`https://arcforge.au/terms/dictate`. The general `https://arcforge.au/terms`
-covers Arc Forge's paid services and does not describe Dictate. Publish these
-contents there and use that URL as the Microsoft Store terms link.
+Updated 11 December 2026.
 
 ## Who provides Dictate
 
@@ -29,8 +30,9 @@ NVIDIA, each under its own licence. Those licences apply to those parts.
 ## Your dictation stays yours
 
 Dictate transcribes on your device and does not send us your audio or text. We
-claim no rights in anything you dictate. How Dictate handles data is described
-in the Dictate privacy policy at <https://arcforge.au/privacy/dictate>.
+claim no rights in anything you dictate. Read the
+[Dictate privacy policy](https://arcforgelabs.github.io/dictate/privacy/) to see
+how the app handles your data.
 
 ## Use it responsibly
 

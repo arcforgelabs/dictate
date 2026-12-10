@@ -1,78 +1,61 @@
-# Dictate Privacy Policy Source Copy
+---
+layout: default
+title: Dictate privacy policy
+permalink: /privacy/
+---
 
-Date: 2026-09-30
+# Dictate privacy policy
 
-This is the repository source copy for the public Dictate privacy page at
-`https://arcforge.au/privacy/dictate`. Publish the current contents there when
-the page is next updated.
+Updated 11 December 2026.
 
-## Everything stays on the device
+Dictate is a voice typing app from Arc Forge Labs. Your computer turns your
+speech into text. Arc Forge does not receive your audio or text. Dictate works
+without an account, subscription, or internet connection.
 
-Dictate transcribes speech on the user's own machine. There is no account, no
-subscription, no provider API key, and no hosted transcription. Microphone audio
-never leaves the device, and Arc Forge does not receive dictation text, audio,
-or transcripts at all.
+## What Dictate uses and keeps
 
-Microphone audio is used only while you dictate and is not kept. Dictation history, notes, custom words, spelling substitutions and app
-preferences are stored in the operating-system user data directory:
+- **Microphone.** Dictate uses your microphone while you dictate or record a
+  note. It does not save the audio as a recording.
+- **Text and settings.** Dictate stores history, notes, custom words and
+  settings under your account on your computer. On Linux, look in
+  `~/.config/dictate/` and `~/.local/share/dictate/`. On Windows, look in
+  `%APPDATA%\dictate\` and `%LOCALAPPDATA%\dictate\`.
+- **The app you type into.** Dictate sends the text to the app you chose on your
+  computer. That app can store or share the text according to its own rules.
+  On some systems, Dictate uses the clipboard to paste the text. It can read
+  the clipboard to save and restore what was there. It does not keep or send
+  a copy of that clipboard data.
+- **Logs.** Dictate keeps logs on your computer to help fix problems. They can
+  include file paths and error messages. Dictate logs the length of a finished
+  dictation, so the log contains no words from that dictation. Dictate does not
+  send logs to Arc Forge.
 
-- Linux: `~/.config/dictate/` and `~/.local/share/dictate/`
-- Windows: `%APPDATA%\dictate\` and `%LOCALAPPDATA%\dictate\`
+You can clear history in Dictate. Use `dictate export-local` to save your history
+and notes to a file. You can delete the local folders by hand or use the
+uninstaller's remove-user-data option where available. Removing the Linux
+package on its own leaves those folders in place.
 
-`dictate export-local` exports history and notes to JSON. The Linux and Windows
-uninstall scripts remove that data when run with `--remove-user-data` /
-`-RemoveUserData`; removing the Linux `.deb` package leaves it in place, and it
-can be deleted by hand.
+## When Dictate uses the internet
 
-## What does reach the network
+Dictate does not use the internet to transcribe. The desktop package includes
+its speech model. An update check may contact GitHub or npm, and a download may
+come from GitHub or jsDelivr. If you install from source or select an extra
+model, Dictate may get that model from Hugging Face. Those services can receive
+standard web request information, such as your IP address. The requests contain
+no audio or dictation text.
 
-Transcription itself never touches the network. Only these do, and none of
-them carry dictation content:
+The Microsoft Store handles its own installs, updates and usage reports.
+Dictate sends no analytics, usage reports or crash reports. It turns off the
+built-in reports from ONNX Runtime and Hugging Face Hub. Dictate 2026.9.27
+and earlier did not turn those reports off. The older reports included model
+use or timing, and no audio or words.
 
-- **Update checks.** Installs outside the Microsoft Store ask GitHub's release
-  and tag endpoints whether a newer version exists when Dictate starts; the beta
-  channel also asks the npm registry. Applying an update downloads the release
-  from GitHub, or for source installs the update script from jsDelivr. These
-  requests carry the usual information any web request does, such as an IP
-  address, and no dictation content.
-- **Model downloads, only outside the installed app.** The desktop app ships
-  with the model it uses (Parakeet), so it downloads nothing to transcribe.
-  Source installs, and models chosen from the command line that are not
-  bundled, download model files from Hugging Face once, without a token.
-- **Microsoft Store.** Installs from the Store are updated by the Store and
-  subject to Microsoft's own install and update telemetry. Arc Forge does not
-  receive dictation content through it.
+GitHub hosts this page. If you contact Arc Forge, we use the details you share
+to answer your request. Public GitHub issues are visible to anyone. Check logs
+and remove personal details before sharing them.
 
-Dictate has no analytics, no crash reporting, and no usage telemetry, and turns
-off the telemetry its bundled libraries would otherwise send, before any of them
-load: ONNX Runtime's Microsoft telemetry (the engine that runs Parakeet; it keeps
-a device ID and uploads usage events to Microsoft by default) and Hugging Face
-Hub telemetry.
+## Contact
 
-Dictate 2026.9.27 and earlier did not turn these off. Those versions sent ONNX
-Runtime usage events (session creation, graph optimisation and run timings,
-with a device ID) to Microsoft whenever they transcribed, and Meeting mode (since
-removed, #140) reported pipeline use to pyannote. Neither included audio or
-transcript text.
-
-## Diagnostics
-
-Dictate writes local log files for troubleshooting. Logs contain app status,
-file paths, model names, environment details and error text. They do not contain
-dictated text: a finished dictation or note is logged as its length only. Logs
-are never transmitted. Users should still check them for private names or a
-Hugging Face token before attaching them to a bug report.
-
-## Third-party software
-
-Dictate bundles open-source libraries and models under their own licences,
-including the Parakeet model (CC-BY-4.0). Notices ship with the
-app as `THIRD_PARTY_NOTICES.md` and are published at
-`https://arcforge.au/legal/notices`.
-
-## Changes
-
-Earlier versions of Dictate offered accounts, subscriptions, encrypted cloud
-sync and hosted transcription. Those were removed on 2026-09-19 and the
-supporting code was deleted. Any data previously held server-side is out of
-scope for this document; the current application has no server side.
+Email [hello@arcforge.au](mailto:hello@arcforge.au) for a privacy question or
+request. Read the [Dictate terms](https://arcforgelabs.github.io/dictate/terms/) and the
+[third-party notices](https://github.com/arcforgelabs/dictate/blob/master/THIRD_PARTY_NOTICES.md).

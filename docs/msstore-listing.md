@@ -29,19 +29,12 @@ for Dictate. Keep claims conservative and aligned with the current app behavior.
 
 ## Required URLs
 
-- Website: `https://arcforge.au`
+- Website: `https://arcforgelabs.github.io/dictate/`
 - Support URL: `https://github.com/arcforgelabs/dictate/issues`
-- Terms URL: `https://arcforge.au/terms/dictate` (source:
-  [dictate-terms.md](dictate-terms.md)). Until that page exists, use
-  `https://arcforge.au/terms`.
-- Privacy policy URL: `https://arcforge.au/privacy/dictate`
-
-Privacy policy status:
-
-- The dedicated Dictate privacy page must match
-  [dictate-privacy-policy.md](dictate-privacy-policy.md). As of 2026-09-26 the
-  live page still describes Dictate Pro, hosted processing and API keys, which
-  no longer exist; it is being replaced.
+- Terms URL: `https://arcforgelabs.github.io/dictate/terms/`
+  ([source](dictate-terms.md)).
+- Privacy policy URL: `https://arcforgelabs.github.io/dictate/privacy/`
+  ([source](dictate-privacy-policy.md)).
 
 ## Short Description
 
@@ -50,20 +43,12 @@ entirely on your PC.
 
 ## Description
 
-Dictate is voice typing for Windows that runs entirely on your PC. Hold Right
-Ctrl, or click the microphone, speak, and let go: your words are typed into
-whatever app you are already using, whether that is an email, a document, a
-chat or a form.
+Hold Right Ctrl and speak. Let go, and Dictate types your words into the app
+you’re using.
 
-Transcription happens on your own machine. Dictate uses the Parakeet speech
-model, which ships with the app, so there is nothing to download or set up.
-There is no account, no subscription, no API key and no cloud service. Your
-audio and your text never leave your computer.
+Dictate works offline. It’s free and open source.
 
-Recent dictations are kept on your PC so you can find, copy or export anything
-you said, even if it did not land where you expected.
-
-Dictate is free and open source under the MIT licence.
+Built for Windows 11. It may also work on Windows 10.
 
 ## Product Features
 

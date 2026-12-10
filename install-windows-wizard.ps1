@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$TermsUrl = "https://arcforge.au/terms"
+$TermsUrl = "https://arcforgelabs.github.io/dictate/terms/"
 $DocumentationUrl = "https://github.com/arcforgelabs/dictate#readme"
 $HostedWindowsUpdateUrl = "https://cdn.jsdelivr.net/npm/@arcforgelabs/dictate@latest/update.ps1"
 
