@@ -63,6 +63,10 @@ CAN_INCLUDE_IN_HISTORY = "CanIncludeInClipboardHistory"
 CAN_UPLOAD_TO_CLOUD = "CanUploadToCloudClipboard"
 _SCREENSHOT_FORMATS = {"PNG", EXCLUDE_FROM_MONITORS, CAN_INCLUDE_IN_HISTORY, CAN_UPLOAD_TO_CLOUD}
 _DIB_FORMATS = {CF_DIB, CF_DIBV5}
+_BI_RGB = 0
+_BI_BITFIELDS = 3
+_PROFILE_LINKED = 0x4C494E4B
+_PROFILE_EMBEDDED = 0x4D424544
 
 WM_RENDERFORMAT = 0x0305
 WM_RENDERALLFORMATS = 0x0306
@@ -89,13 +93,26 @@ def _has_screenshot_pixels(item: ClipboardItem) -> bool:
     if item.format not in _DIB_FORMATS or len(item.data) < 40:
         return False
     header, width, height, planes, depth, compression = struct.unpack_from("<IiiHHI", item.data)
-    if (header not in (40, 108, 124) or (item.format == CF_DIBV5 and header != 124)
+    if (header not in (40, 108, 124) or header > len(item.data)
+            or (item.format == CF_DIBV5 and header != 124)
             or width <= 0 or height == 0 or planes != 1 or depth not in (24, 32)
-            or compression not in (0, 3)):
+            or compression not in (_BI_RGB, _BI_BITFIELDS)):
         return False
-    masks = 12 if compression == 3 and header == 40 else 0
+    # Only accept direct-color layouts with pixels immediately after the header/masks.
+    if struct.unpack_from("<I", item.data, 32)[0] != 0:
+        return False
+    if header == 124 and struct.unpack_from("<I", item.data, 56)[0] in (_PROFILE_LINKED, _PROFILE_EMBEDDED):
+        return False
+    pixel_offset = header
+    if compression == _BI_BITFIELDS:
+        if depth != 32 or len(item.data) < 52:
+            return False
+        red, green, blue = struct.unpack_from("<III", item.data, 40)
+        if not (red and green and blue) or (red & green) or (red & blue) or (green & blue):
+            return False
+        pixel_offset = max(header, 52)
     stride = ((width * depth + 31) // 32) * 4
-    return len(item.data) >= header + masks + stride * abs(height)
+    return len(item.data) >= pixel_offset + stride * abs(height)
 
 
 def _restorable_snapshot(items: list[ClipboardItem], skipped: list[tuple[int, str]]) -> bool:

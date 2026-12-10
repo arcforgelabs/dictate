@@ -153,6 +153,34 @@ class ClipboardKeeperTests(unittest.TestCase):
         for unread in (b"", header, header + b"\0"):
             self.assertFalse(_restorable_snapshot([ClipboardItem(CF_DIB, unread), png], screenshot_extras))
 
+    def test_windows_screenshot_backup_checks_bitfields_and_pixel_offset(self) -> None:
+        import struct
+
+        from dictate.clipboard_keeper import ClipboardItem
+        from dictate.clipboard_windows import CF_BITMAP, CF_DIBV5, _restorable_snapshot
+
+        header = bytearray(124)
+        struct.pack_into("<IiiHHI", header, 0, 124, 1, -1, 1, 32, 3)
+        struct.pack_into("<III", header, 40, 0xFF0000, 0xFF00, 0xFF)
+        pixels = b"\x12\x34\x56\xff"
+
+        def restorable(dib: bytearray) -> bool:
+            return _restorable_snapshot([ClipboardItem(CF_DIBV5, bytes(dib) + pixels)], [(CF_BITMAP, "")])
+
+        self.assertTrue(restorable(header))
+        for offset, field, value in (
+            (14, "<H", 24),
+            (32, "<I", 1),
+            (40, "<I", 0),
+            (40, "<I", 0xFF00),
+            (56, "<I", 0x4C494E4B),
+            (56, "<I", 0x4D424544),
+        ):
+            with self.subTest(offset=offset, value=value):
+                bad_header = bytearray(header)
+                struct.pack_into(field, bad_header, offset, value)
+                self.assertFalse(restorable(bad_header))
+
     def test_wsl_paste_does_not_send_a_new_copy_that_arrives_before_the_shortcut(self) -> None:
         from dictate.windows_wsl_clipboard import paste_into_wsl
 
