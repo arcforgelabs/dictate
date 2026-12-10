@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from dictate.windows_focus import EditorWatch
     from dictate.windows_tsf import InlineComposition
+    from dictate.wsl_bridge_windows import UnavailableWslRecording
 
 
 class OutputError(RuntimeError):
@@ -235,10 +236,15 @@ class WindowsTextOutput:
     target: EditorWatch | None = None
     composition: InlineComposition | None = None
     inline_enabled: bool = False
+    wsl: UnavailableWslRecording | None = None
 
     def for_recording(self) -> WindowsTextOutput:
         from dictate.windows_focus import EditorWatch
+        from dictate.wsl_bridge_windows import recording_for_foreground
 
+        remote = recording_for_foreground()
+        if remote is not None:
+            return WindowsTextOutput(wsl=remote)
         return WindowsTextOutput(target=EditorWatch(), inline_enabled=self.inline_enabled)
 
     def close(self) -> None:
@@ -246,6 +252,8 @@ class WindowsTextOutput:
             self.composition.close()
         if self.target is not None:
             self.target.close()
+        if self.wsl is not None:
+            self.wsl.close()
 
     def preview(self, text: str) -> None:
         if not self.inline_enabled:
@@ -265,6 +273,9 @@ class WindowsTextOutput:
             self.composition.close()
 
     def send(self, text: str) -> None:
+        if self.wsl is not None:
+            self.wsl.send(text)
+            return
         from dictate.windows_focus import NoWritableFocus
         from dictate.windows_text import send_text
 

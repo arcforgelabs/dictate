@@ -351,10 +351,15 @@ class WindowsClipboardSession:
     settle_seconds = 0.05
     handles_primary = False
 
-    def __init__(self, *, target_pids: Callable[[], set[int]] | None = None) -> None:
+    def __init__(
+        self, *, target_pids: Callable[[], set[int]] | None = None,
+        require_complete_snapshot: bool = False,
+    ) -> None:
         self._win = api()
         _ensure_window_class(self._win)
         self._target_pids = target_pids or foreground_pids
+        self._require_complete_snapshot = require_complete_snapshot
+        self._snapshot_sequence: int | None = None
         self._text: str | None = None
         self._armed = False
         self._restoring = False
@@ -411,6 +416,9 @@ class WindowsClipboardSession:
                     skipped += 1
                 else:
                     items.append(item)
+            if self._require_complete_snapshot and skipped:
+                raise ClipboardBusyError("the clipboard contains formats that cannot be restored")
+            self._snapshot_sequence = int(win.GetClipboardSequenceNumber())
             return WindowsSnapshot(tuple(items), skipped)
         finally:
             win.CloseClipboard()
@@ -448,6 +456,9 @@ class WindowsClipboardSession:
 
             raise OutputError(f"clipboard command failed: {exc}") from exc
         try:
+            if (self._require_complete_snapshot and self._snapshot_sequence
+                    != int(win.GetClipboardSequenceNumber())):
+                raise ClipboardBusyError("the clipboard changed before the paste")
             if not win.EmptyClipboard():
                 raise _last_error()
             # Delayed rendering: Windows asks this window for the text when an
@@ -464,13 +475,19 @@ class WindowsClipboardSession:
         handle = _hglobal_from_bytes(self._win, data)
         if not self._win.SetClipboardData(fmt, handle):
             self._win.GlobalFree(handle)
+            if self._require_complete_snapshot:
+                raise _last_error()
 
     def _set_item(self, item: ClipboardItem) -> None:
         win = self._win
         if item.kind == "emf":
             handle = win.SetEnhMetaFileBits(len(item.data), item.data)
-            if handle and not win.SetClipboardData(int(item.format), handle):
+            if handle and win.SetClipboardData(int(item.format), handle):
+                return
+            if handle:
                 win.DeleteEnhMetaFile(handle)
+            if self._require_complete_snapshot:
+                raise _last_error()
             return
         self._set_bytes(int(item.format), item.data)
 
@@ -570,12 +587,18 @@ class WindowsClipboardSession:
                 raise _last_error()
             # Emptying dropped the delayed text; nothing is left to render.
             self._text = None
+            failure = None
             for item in snapshot.items:
-                self._set_item(item)
+                try:
+                    self._set_item(item)
+                except OSError as error:
+                    failure = error
             if snapshot.items and not any(i.name == EXCLUDE_FROM_MONITORS for i in snapshot.items):
                 # The saved contents were recorded when they were first copied;
                 # do not add them to Win+V history a second time.
                 self._set_bytes(win.RegisterClipboardFormatW(EXCLUDE_FROM_MONITORS), b"\0\0\0\0")
+            if failure is not None:
+                raise failure
         finally:
             win.CloseClipboard()
             self._restoring = False

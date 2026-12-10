@@ -84,6 +84,27 @@ class WindowsPlatformTests(unittest.TestCase):
                 send.assert_called_once_with("Dictation stays off the clipboard.")
                 clipboard.assert_not_called()
 
+    def test_wsl_window_routes_to_the_bridge_without_native_input_fallback(self) -> None:
+        from dictate.wsl_bridge_windows import UnavailableWslRecording
+
+        with (
+            patch("dictate.wsl_bridge_windows.sys.platform", "win32"),
+            patch("dictate.windows_focus._foreground_window", return_value=19),
+            patch("dictate.wsl_bridge_windows._window_title", return_value="Editor (Ubuntu)"),
+            patch("dictate.wsl_bridge_windows._registered_distribution", return_value=True),
+            patch("dictate.wsl_bridge_windows.WslRecording", return_value=UnavailableWslRecording()) as bind,
+            patch("dictate.windows_text.send_text") as send,
+            patch("dictate.outputs.default_clipboard_keeper") as clipboard,
+        ):
+            recording = WindowsTextOutput(inline_enabled=True).for_recording()
+            bind.assert_called_once_with(19, "Editor (Ubuntu)", "Editor", "Ubuntu")
+            recording.preview("private draft")
+            with self.assertRaises(OutputTargetUnavailable):
+                recording.send("Final words")
+            recording.close()
+            send.assert_not_called()
+            clipboard.assert_not_called()
+
     def test_windows_text_uses_literal_utf16_input(self) -> None:
         with (
             patch("ctypes.WinDLL", create=True) as win_dll,

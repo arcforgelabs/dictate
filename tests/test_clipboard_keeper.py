@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from dictate.clipboard_keeper import ClipboardKeeper, best_restorable_type
+from dictate.clipboard_keeper import ClipboardKeeper, ClipboardKeeperUnavailable, best_restorable_type
 from dictate.outputs import OutputError, PasteOutput, XdotoolOutput
 
 TEXT = 13
@@ -123,6 +123,35 @@ def make_keeper(session: FakeSession, clock: FakeClock, **kwargs) -> ClipboardKe
 class ClipboardKeeperTests(unittest.TestCase):
     def setUp(self) -> None:
         self.clock = FakeClock()
+
+    def test_required_snapshot_failure_leaves_the_clipboard_alone(self) -> None:
+        board = FakeBoard({TEXT: b"original"})
+        session = FakeSession(board, self.clock)
+        session.fail_snapshot = True
+        keeper = make_keeper(session, self.clock, require_snapshot=True)
+        with self.assertRaises(ClipboardKeeperUnavailable):
+            keeper.paste("dictation", lambda: self.fail("Pasted without a backup"))
+        self.assertEqual(board.formats, {TEXT: b"original"})
+        self.assertTrue(session.closed)
+
+    def test_wsl_paste_does_not_send_a_new_copy_that_arrives_before_the_shortcut(self) -> None:
+        from dictate.windows_wsl_clipboard import paste_into_wsl
+
+        board = FakeBoard({TEXT: b"original", HTML: b"original html"})
+        session = FakeSession(board, self.clock)
+
+        def arm():
+            board.set("user", {TEXT: b"new copy"})
+            return True
+
+        with (
+            patch("dictate.windows_wsl_clipboard.WslClipboardSession", return_value=session),
+            patch("dictate.windows_wsl_clipboard._press_paste") as shortcut,
+        ):
+            result = paste_into_wsl("dictation", lambda: True, lambda: True, arm, lambda: False)
+        self.assertFalse(result.delivered)
+        self.assertEqual(board.formats, {TEXT: b"new copy"})
+        shortcut.assert_not_called()
 
     def run_paste(self, board: FakeBoard, *, delay: float | None = 0.02, **kwargs):
         session = FakeSession(board, self.clock, **{k: kwargs.pop(k) for k in list(kwargs) if k == "has_read_signal"})
