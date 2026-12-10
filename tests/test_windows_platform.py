@@ -23,6 +23,7 @@ from dictate.doctor import (
     run_doctor,
 )
 from dictate.outputs import PasteOutput, PynputOutput, detect_session_type, resolve_typing_backend
+from dictate.preflight import PreflightReport, _check_microphone
 from dictate.startup import set_startup_enabled, startup_enabled, startup_entry_path
 from dictate.windows_tray import (
     NIF_ICON,
@@ -36,6 +37,24 @@ from dictate.version import RELEASE_VERSION
 
 
 class WindowsPlatformTests(unittest.TestCase):
+    def test_windows_microphone_preflight_skips_linux_audio_advice(self) -> None:
+        microphone = {"name": "Microphone", "max_input_channels": 1}
+        sounddevice = MagicMock()
+        sounddevice.query_devices.side_effect = lambda *args: microphone if args else [microphone]
+        sounddevice.default.device = (0, -1)
+        report = PreflightReport()
+
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.dict(sys.modules, {"sounddevice": sounddevice}),
+            patch("dictate.audio.resolve_input_capture", return_value=(0, 16000)),
+        ):
+            _check_microphone(report)
+
+        self.assertEqual(report.warnings, [])
+        self.assertIn("Microphone capture device: Microphone", report.notes)
+        sounddevice.query_hostapis.assert_not_called()
+
     def test_windows_config_dir_uses_appdata(self) -> None:
         with patch("dictate.platform_paths.sys.platform", "win32"):
             with patch.dict("os.environ", {"APPDATA": r"C:\Users\sam\AppData\Roaming"}):
@@ -289,22 +308,17 @@ class WindowsPlatformTests(unittest.TestCase):
         self.assertIn('"$base/api/state"', smoke)
         self.assertIn('Authorization = "Bearer $($handshake.token)"', smoke)
 
-    def test_windows_installer_prunes_stale_user_install_surfaces(self) -> None:
+    def test_windows_installer_limits_cleanup_to_the_current_user(self) -> None:
         script = (Path(__file__).resolve().parents[1] / "install-windows.ps1").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn("function Remove-StaleUserInstallSurface", script)
-        self.assertIn("Remove-StaleUserInstallSurface -CurrentInstallLocation $PSScriptRoot", script)
-        self.assertIn(r"AppData\Roaming\Microsoft\Windows\Start Menu\Programs", script)
         self.assertIn('Join-Path $startupDir "Dictate.lnk"', script)
         self.assertIn('Join-Path $programsDir "Dictate Controls.lnk"', script)
-        self.assertIn(r"AppData\Local\Dictate\source", script)
-        self.assertIn("install-windows.ps1", script)
-        self.assertIn("Registry::HKEY_USERS", script)
-        self.assertIn(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Dictate", script)
-        self.assertIn("Removed stale Dictate Installed Apps entry", script)
-        self.assertIn("Removed stale Dictate managed source", script)
+        self.assertIn(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dictate", script)
+        self.assertNotIn("Registry::HKEY_USERS", script)
+        self.assertNotIn("$profilesRoot", script)
+        self.assertNotIn("$hostedRoot", script)
 
     def test_linux_installer_creates_searchable_launcher_icon_and_autostart(self) -> None:
         script = (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")

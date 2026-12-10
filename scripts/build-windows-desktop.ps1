@@ -66,11 +66,7 @@ Require-Command "npm"
 Require-Command "cargo"
 
 Write-Host "building the front-end (ui/ -> dist/)"
-try {
-    Invoke-Native "installing UI dependencies with npm ci" "npm" @("--prefix", "ui", "ci")
-} catch {
-    Invoke-Native "installing UI dependencies with npm install" "npm" @("--prefix", "ui", "install")
-}
+Invoke-Native "installing UI dependencies" "npm" @("--prefix", "ui", "ci")
 Invoke-Native "building UI assets" "npm" @("--prefix", "ui", "run", "build")
 
 $BuildVenv = Join-Path $Root "packaging\.build-venv-windows"
@@ -140,7 +136,8 @@ Copy-Item (Join-Path $EngineDist "*") $StageDir -Recurse -Force
 if (-not (Test-Path (Join-Path $StageDir "_internal") -PathType Container)) {
     throw "Staging did not copy the engine runtime folder to $StageDir\_internal"
 }
-$PackageVersion = if ($env:DICTATE_PACKAGE_VERSION) { $env:DICTATE_PACKAGE_VERSION } else { "2026.7.4" }
+$TauriConfigPath = Join-Path $Root "ui-shell\src-tauri\tauri.conf.json"
+$PackageVersion = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
 $Distribution = @{ distribution = "direct"; packageVersion = $PackageVersion } | ConvertTo-Json -Compress
 Set-Content -Path (Join-Path $StageDir "dictate-distribution.json") -Encoding ASCII -Value $Distribution
 
@@ -175,7 +172,7 @@ if ($LongestEnginePath.Length -gt $MaxEnginePathLength) {
 }
 
 Write-Host "ensuring the Tauri CLI is available"
-Invoke-Native "installing UI shell dependencies" "npm" @("--prefix", "ui-shell", "install")
+Invoke-Native "installing UI shell dependencies" "npm" @("--prefix", "ui-shell", "ci")
 Invoke-Native "checking Tauri CLI" "npm" @("--prefix", "ui-shell", "exec", "--", "tauri", "--version")
 
 if ($NoBundle) {

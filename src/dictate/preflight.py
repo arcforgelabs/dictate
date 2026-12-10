@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from dataclasses import dataclass, field
 
@@ -131,6 +132,9 @@ def _check_microphone(report: PreflightReport) -> None:
         )
     elif capture_name:
         report.notes.append(f"Microphone capture device: {capture_name}")
+
+    if not sys.platform.startswith("linux"):
+        return
 
     try:
         import sounddevice as sd

@@ -11,7 +11,7 @@ machine: no account, no subscription and no hosted model.
 
 ## Start here
 
-- [Source and release policy](RELEASING.md): Linux-only, no official deployment.
+- [Source and release policy](RELEASING.md): Linux and Windows 11 builds.
 - [Transcription plan](TRANSCRIPTION_PLAN.md): the local model lanes.
 - [Local-only audit](local-only-audit.md): what was removed, and why.
 
@@ -19,7 +19,7 @@ machine: no account, no subscription and no hosted model.
 
 - [Release policy](RELEASING.md) and [release versioning](release-versioning.md).
 - [Desktop packaging and CI](desktop-packaging.md).
-- [Historical Windows/Store reference](windows-11.md) (unsupported).
+- [Windows 11 packaging](desktop-packaging.md#windows-11-packages).
 - [Personal ownership transfer](personal-ownership-transfer.md): prerequisites and preservation checks.
 
 ## Releases

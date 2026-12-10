@@ -15,12 +15,12 @@ Install and usage: [`README.md`](README.md). How to contribute:
 
 ## Supported system and delivery
 
-Dictate is a Linux-only open-source personal app. There is no official
-deployment, hosted service, Windows support, Microsoft Store pipeline, or
-automated release/npm publishing. Build and run it locally using the maintained
-Linux scripts. Existing releases and the npm package are historical snapshots;
-their assets and identities remain intact. Retained Windows source is legacy,
-not an active support commitment.
+Dictate is an open-source personal app for Linux and Windows 11. Linux has
+source installers. Windows builds produce direct installers for testing and
+an MSIX for the existing Microsoft Store product. Public Windows updates use
+the Store once the package passes Windows testing and certification.
+There is no hosted service or automated release, npm or Store publishing.
+Existing releases and the npm package are historical snapshots.
 
 ## Local only
 
@@ -50,7 +50,7 @@ rare.
 ## Order of work
 
 1. **A stable app and better dictation.** Make dictation fast, accurate and
-   dependable on Linux desktops, and make the app pleasant to
+   dependable on Linux and Windows desktops, and make the app pleasant to
    install, update and remove. This is the current work and the focus of every
    release.
 2. **Meetings and local speaker labelling (P3).** Not ready, and not a focus

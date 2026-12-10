@@ -1,8 +1,7 @@
-# Linux desktop packaging and CI
+# Desktop packaging and CI
 
-Dictate supports Linux local dictation. There is no official deployment or
-automated release publisher. Use the maintained local scripts; no business
-platform, broker, private runner or publishing credential is needed.
+Dictate builds packages for Linux and Windows 11. Package builds use public
+dependencies and GitHub-hosted runners.
 
 ## Source install
 
@@ -33,13 +32,22 @@ No GitHub release or Store submission occurs when this local script runs.
 CI uses GitHub-hosted Ubuntu runners for Python 3.11/3.12 tests, real X11 and
 Wayland clipboard checks, UI tests/build/server smoke, Rust shell build/tests,
 and Python/npm package validation. Secret scanning and the path-scoped offline
-privacy proof remain. There are no Windows jobs or self-hosted runner gates.
+privacy proof remain.
 
 The manual `desktop-bundle.yml` workflow retains the existing Linux builder,
 checks that removed meeting runtimes are absent and measures a frozen-engine
 cold start. It uploads temporary CI artifacts/logs only. A placeholder engine
 in source CI proves shell compilation, not the packaged engine's runtime.
 
-Historical Windows code and packaging scripts remain to avoid an unrelated,
-high-risk runtime deletion. They are not supported or executed by current CI.
-Historical binary/signature, npm and Store identities are not changed.
+## Windows 11 packages
+
+Run **Windows bundles** from GitHub Actions or use the artifacts on a pull
+request that changes the app or Windows packaging. The workflow builds x64
+MSI and NSIS installers and an MSIX package for the existing Store listing.
+It checks version metadata, starts the packaged engine and records SHA-256
+checksums for the installers and desktop executable.
+
+Test install, launch, Right Ctrl dictation and upgrade with saved settings
+and history on Windows 11 before offering an update. Use the Store MSIX for
+public distribution so Microsoft handles signing during certification. See
+the [release policy](RELEASING.md).
