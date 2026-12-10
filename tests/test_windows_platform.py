@@ -22,7 +22,10 @@ from dictate.doctor import (
     build_parser,
     run_doctor,
 )
-from dictate.outputs import PasteOutput, PynputOutput, detect_session_type, resolve_typing_backend
+from dictate.outputs import (
+    OutputError, OutputTargetUnavailable, WindowsTextOutput, detect_session_type, resolve_typing_backend,
+)
+from dictate.windows_focus import NoWritableFocus, _is_writable
 from dictate.preflight import PreflightReport, _check_microphone
 from dictate.startup import set_startup_enabled, startup_enabled, startup_entry_path
 from dictate.windows_tray import (
@@ -67,13 +70,95 @@ class WindowsPlatformTests(unittest.TestCase):
         with patch("dictate.outputs.sys.platform", "win32"):
             self.assertEqual(detect_session_type(), "windows")
 
-    def test_windows_auto_typing_backend_uses_pynput(self) -> None:
-        with patch("dictate.outputs.detect_session_type", return_value="windows"):
-            with patch("dictate.outputs.python_module_available", return_value=True):
-                output = resolve_typing_backend("auto")
-                self.assertIsInstance(output, PasteOutput)
-                self.assertIsInstance(output.typing_output, PynputOutput)
+    def test_windows_dictation_inserts_without_using_the_clipboard(self) -> None:
+        for backend in ("auto", "pynput"):
+            with (
+                self.subTest(backend=backend),
+                patch("dictate.outputs.detect_session_type", return_value="windows"),
+                patch("dictate.outputs.default_clipboard_keeper") as clipboard,
+                patch("dictate.windows_text.send_text") as send,
+            ):
+                output = resolve_typing_backend(backend)
+                self.assertIsInstance(output, WindowsTextOutput)
+                output.send("Dictation stays off the clipboard.")
+                send.assert_called_once_with("Dictation stays off the clipboard.")
+                clipboard.assert_not_called()
 
+    def test_windows_text_uses_literal_utf16_input(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.sleep") as pause,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.return_value = True
+            driver = win_dll.return_value.SendInput
+            driver.side_effect = lambda count, events, size: count
+            WindowsTextOutput().send("A\n\U0001f680")
+
+        self.assertEqual([call.args[0] for call in driver.call_args_list], [2, 2, 4])
+        self.assertEqual(pause.call_count, 2)
+        self.assertEqual(
+            [
+                (event.kind, event.data.keyboard.virtual_key, event.data.keyboard.scan_code, event.data.keyboard.flags)
+                for call in driver.call_args_list
+                for event in call.args[1]
+            ],
+            [
+                (1, 0, unit, flags)
+                for unit in (ord("A"), 10, 0xD83D, 0xDE80)
+                for flags in (4, 6)
+            ],
+        )
+
+    def test_windows_text_reports_rejected_input(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.return_value = True
+            win_dll.return_value.SendInput.return_value = 0
+            with self.assertRaisesRegex(OutputError, "accepted 0 of 2"):
+                WindowsTextOutput().send("a")
+
+    def test_windows_text_never_injects_into_an_unconfirmed_target(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor", side_effect=NoWritableFocus("No editor")),
+        ):
+            with self.assertRaisesRegex(OutputTargetUnavailable, "No editor"):
+                WindowsTextOutput().send("a")
+        win_dll.return_value.SendInput.assert_not_called()
+
+    def test_windows_text_stops_injecting_when_focus_changes(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.side_effect = (True, False)
+            driver = win_dll.return_value.SendInput
+            driver.return_value = 2
+            with self.assertRaisesRegex(OutputTargetUnavailable, "Focus changed"):
+                WindowsTextOutput().send("ab")
+            driver.assert_called_once()
+            self.assertEqual(driver.call_args.args[1][0].data.keyboard.scan_code, ord("a"))
+
+    def test_windows_guard_requires_a_writable_focused_standard_text_control(self) -> None:
+        automation = types.SimpleNamespace(
+            UIA_EditControlTypeId=50004, UIA_DocumentControlTypeId=50030, UIA_ValueIsReadOnlyPropertyId=30046,
+        )
+        field = MagicMock(
+            CurrentHasKeyboardFocus=True, CurrentIsEnabled=True, CurrentIsPassword=False, CurrentControlType=50004,
+        )
+        field.GetCurrentPropertyValueEx.return_value = False
+        self.assertTrue(_is_writable(field, automation))
+        for attribute, value in (
+            ("CurrentHasKeyboardFocus", False), ("CurrentIsEnabled", False),
+            ("CurrentIsPassword", True), ("CurrentControlType", 50000),
+        ):
+            with self.subTest(attribute=attribute), patch.object(field, attribute, value):
+                self.assertFalse(_is_writable(field, automation))
+        field.GetCurrentPropertyValueEx.return_value = True
+        self.assertFalse(_is_writable(field, automation))
     def test_windows_doctor_checks_start_menu_shortcut_path(self) -> None:
         with patch("dictate.startup.sys.platform", "win32"):
             with patch.dict("os.environ", {"APPDATA": r"C:\Users\sam\AppData\Roaming"}):
@@ -94,10 +179,11 @@ class WindowsPlatformTests(unittest.TestCase):
         self.assertTrue(args.fix)
         self.assertTrue(args.update_paths)
 
-    def test_doctor_requires_daemon_clipboard_preflight(self) -> None:
+    def test_windows_doctor_does_not_require_clipboard_for_dictation(self) -> None:
         report = types.SimpleNamespace(ok=True, notes=[], warnings=[], errors=[])
         config = types.SimpleNamespace()
         with (
+            patch("dictate.doctor.sys.platform", "win32"),
             patch("dictate.doctor.load_config", return_value=config),
             patch("dictate.doctor.run_preflight", return_value=report) as preflight,
             patch("dictate.doctor._check_runtime_paths"),
@@ -106,7 +192,7 @@ class WindowsPlatformTests(unittest.TestCase):
             result = run_doctor(["--quick"])
 
         self.assertEqual(result, 0)
-        self.assertTrue(preflight.call_args.kwargs["require_clipboard"])
+        self.assertFalse(preflight.call_args.kwargs["require_clipboard"])
 
     def test_windows_doctor_update_paths_label_hosted_installer_as_developer_bootstrap(self) -> None:
         with patch("dictate.doctor.sys.platform", "win32"):

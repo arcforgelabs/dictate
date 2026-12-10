@@ -26,6 +26,10 @@ class OutputError(RuntimeError):
     """Raised when a text output backend fails."""
 
 
+class OutputTargetUnavailable(OutputError):
+    """There is no confirmed writable destination for typed text."""
+
+
 class BackendUnavailableError(RuntimeError):
     """Raised when no suitable typing backend is available."""
 
@@ -221,6 +225,22 @@ class PynputOutput:
             raise OutputError(f"pynput failed: {exc}") from exc
 
 
+@dataclass(slots=True)
+class WindowsTextOutput:
+    name: str = "windows-text"
+
+    def send(self, text: str) -> None:
+        from dictate.windows_focus import NoWritableFocus
+        from dictate.windows_text import send_text
+
+        try:
+            send_text(text)
+        except NoWritableFocus as exc:
+            raise OutputTargetUnavailable(str(exc)) from exc
+        except (OSError, UnicodeError) as exc:
+            raise OutputError(f"Windows text input failed: {exc}") from exc
+
+
 def python_module_available(module_name: str) -> bool:
     try:
         __import__(module_name)
@@ -263,7 +283,12 @@ def _paste_output(typing_output: TextOutput) -> PasteOutput:
 
 
 def resolve_typing_backend(preferred: str = "auto") -> TextOutput:
-    """Pick a backend and paste completed dictations into the focused control."""
+    """Pick a backend that inserts completed dictations into the focused control."""
+    session = detect_session_type()
+    if session == "windows":
+        if preferred in {"auto", "pynput"}:
+            return WindowsTextOutput()
+        raise BackendUnavailableError(f"typing backend '{preferred}' is unavailable on Windows")
     if preferred != "auto":
         if preferred == "pynput":
             if not python_module_available("pynput"):
@@ -275,10 +300,7 @@ def resolve_typing_backend(preferred: str = "auto") -> TextOutput:
             )
         return _paste_output(_build_typing_output(preferred))
 
-    session = detect_session_type()
-    if session == "windows":
-        candidates = ["pynput"]
-    elif session == "wayland":
+    if session == "wayland":
         candidates = ["wtype", "ydotool", "xdotool"]
     elif session == "x11":
         candidates = ["xdotool", "wtype", "ydotool"]

@@ -278,7 +278,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         load_model_in_background = bool(args.no_tray and _ui_server_requested())
         _run_preflight_or_exit(
             require_typing=True,
-            require_clipboard=True,
+            require_clipboard=not sys.platform.startswith("win"),
             typing_backend=args.type_backend,
             push_to_talk_combo=push_to_talk_combo,
             stt_backend=stt_backend,
