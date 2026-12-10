@@ -89,6 +89,10 @@ if sys.platform.startswith("linux"):
     ]
     hiddenimports += collect_submodules("Xlib")
 elif os.name == "nt":
+    from comtypes.client import GetModule
+
+    GetModule("UIAutomationCore.dll")
+    hiddenimports += collect_submodules("comtypes.gen")
     hiddenimports += [
         "pynput._util.win32",
         "pynput._util.win32_vks",

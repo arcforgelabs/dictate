@@ -22,7 +22,10 @@ from dictate.doctor import (
     build_parser,
     run_doctor,
 )
-from dictate.outputs import OutputError, WindowsTextOutput, detect_session_type, resolve_typing_backend
+from dictate.outputs import (
+    OutputError, OutputTargetUnavailable, WindowsTextOutput, detect_session_type, resolve_typing_backend,
+)
+from dictate.windows_focus import NoWritableFocus, _is_writable
 from dictate.preflight import PreflightReport, _check_microphone
 from dictate.startup import set_startup_enabled, startup_enabled, startup_entry_path
 from dictate.windows_tray import (
@@ -82,17 +85,23 @@ class WindowsPlatformTests(unittest.TestCase):
                 clipboard.assert_not_called()
 
     def test_windows_text_uses_literal_utf16_input(self) -> None:
-        with patch("ctypes.WinDLL", create=True) as win_dll:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.sleep") as pause,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.return_value = True
             driver = win_dll.return_value.SendInput
             driver.side_effect = lambda count, events, size: count
             WindowsTextOutput().send("A\n\U0001f680")
 
-        count, events, _ = driver.call_args.args
-        self.assertEqual(count, 8)
+        self.assertEqual([call.args[0] for call in driver.call_args_list], [2, 2, 4])
+        self.assertEqual(pause.call_count, 2)
         self.assertEqual(
             [
                 (event.kind, event.data.keyboard.virtual_key, event.data.keyboard.scan_code, event.data.keyboard.flags)
-                for event in events
+                for call in driver.call_args_list
+                for event in call.args[1]
             ],
             [
                 (1, 0, unit, flags)
@@ -102,11 +111,54 @@ class WindowsPlatformTests(unittest.TestCase):
         )
 
     def test_windows_text_reports_rejected_input(self) -> None:
-        with patch("ctypes.WinDLL", create=True) as win_dll:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.return_value = True
             win_dll.return_value.SendInput.return_value = 0
             with self.assertRaisesRegex(OutputError, "accepted 0 of 2"):
                 WindowsTextOutput().send("a")
 
+    def test_windows_text_never_injects_into_an_unconfirmed_target(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor", side_effect=NoWritableFocus("No editor")),
+        ):
+            with self.assertRaisesRegex(OutputTargetUnavailable, "No editor"):
+                WindowsTextOutput().send("a")
+        win_dll.return_value.SendInput.assert_not_called()
+
+    def test_windows_text_stops_injecting_when_focus_changes(self) -> None:
+        with (
+            patch("ctypes.WinDLL", create=True) as win_dll,
+            patch("dictate.windows_text.focused_editor") as guard,
+        ):
+            guard.return_value.__enter__.return_value.side_effect = (True, False)
+            driver = win_dll.return_value.SendInput
+            driver.return_value = 2
+            with self.assertRaisesRegex(OutputTargetUnavailable, "Focus changed"):
+                WindowsTextOutput().send("ab")
+            driver.assert_called_once()
+            self.assertEqual(driver.call_args.args[1][0].data.keyboard.scan_code, ord("a"))
+
+    def test_windows_guard_requires_a_writable_focused_standard_text_control(self) -> None:
+        automation = types.SimpleNamespace(
+            UIA_EditControlTypeId=50004, UIA_DocumentControlTypeId=50030, UIA_ValueIsReadOnlyPropertyId=30046,
+        )
+        field = MagicMock(
+            CurrentHasKeyboardFocus=True, CurrentIsEnabled=True, CurrentIsPassword=False, CurrentControlType=50004,
+        )
+        field.GetCurrentPropertyValueEx.return_value = False
+        self.assertTrue(_is_writable(field, automation))
+        for attribute, value in (
+            ("CurrentHasKeyboardFocus", False), ("CurrentIsEnabled", False),
+            ("CurrentIsPassword", True), ("CurrentControlType", 50000),
+        ):
+            with self.subTest(attribute=attribute), patch.object(field, attribute, value):
+                self.assertFalse(_is_writable(field, automation))
+        field.GetCurrentPropertyValueEx.return_value = True
+        self.assertFalse(_is_writable(field, automation))
     def test_windows_doctor_checks_start_menu_shortcut_path(self) -> None:
         with patch("dictate.startup.sys.platform", "win32"):
             with patch.dict("os.environ", {"APPDATA": r"C:\Users\sam\AppData\Roaming"}):
