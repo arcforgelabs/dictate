@@ -14,7 +14,7 @@ _INPUT_KEYBOARD = 1
 _KEYEVENTF_KEYUP = 0x0002
 _KEYEVENTF_UNICODE = 0x0004
 # Some editors consume rapid VK_PACKET events as repeated characters.
-_PACKET_INTERVAL_SECONDS = 0.006
+_PACKET_INTERVAL_SECONDS = 0.020
 
 
 class _MouseInput(ctypes.Structure):
