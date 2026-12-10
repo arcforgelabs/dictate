@@ -58,8 +58,15 @@ jobs:
         run: |
           .\bridge-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify activation through the Windows speech profile
+      - name: Verify activation through the Windows input profile
         run: |
+          $textService = Get-Service -Name TextInputManagementService -ErrorAction SilentlyContinue
+          if ($textService -and $textService.Status -ne 'Running') {
+            Start-Service -Name $textService.Name -ErrorAction Continue
+          }
+          if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) {
+            Start-Process -FilePath (Join-Path $env:WINDIR 'System32/ctfmon.exe') -WindowStyle Hidden
+          }
           try {
             .\bridge-test.exe --register
             if ($LASTEXITCODE -ne 0) { throw 'Speech profile registration failed' }

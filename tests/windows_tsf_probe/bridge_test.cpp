@@ -56,9 +56,14 @@ HRESULT RegisterProfile(const std::filesystem::path& directory, bool remove) {
     const auto clsidKey = L"Software\\Classes\\CLSID\\" + std::wstring(clsid);
     const auto serverPath = (directory / L"dictate-tsf-proof.dll").wstring();
     const auto& category = KeyboardProfile() ? GUID_TFCAT_TIP_KEYBOARD : GUID_TFCAT_TIP_SPEECH;
+    const auto language = GetUserDefaultLangID();
+    ComPtr<ITfInputProcessorProfiles> legacy;
+    result = profiles.As(&legacy);
+    if (FAILED(result)) return result;
     if (remove) {
-        profiles->UnregisterProfile(DictateSpeechClass, InputLanguage(), DictateSpeechProfile, 0);
+        profiles->UnregisterProfile(DictateSpeechClass, language, DictateSpeechProfile, 0);
         categories->UnregisterCategory(DictateSpeechClass, category, DictateSpeechClass);
+        legacy->Unregister(DictateSpeechClass);
         const auto deleted = RegDeleteTreeW(HKEY_CURRENT_USER, clsidKey.c_str());
         return deleted == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(deleted);
     }
@@ -75,12 +80,28 @@ HRESULT RegisterProfile(const std::filesystem::path& directory, bool remove) {
     }
     RegCloseKey(server);
     if (stored != ERROR_SUCCESS) return HRESULT_FROM_WIN32(stored);
+    result = legacy->Register(DictateSpeechClass);
+    if (FAILED(result)) return result;
     result = categories->RegisterCategory(DictateSpeechClass, category, DictateSpeechClass);
     if (FAILED(result)) return result;
     constexpr wchar_t name[] = L"Dictate CI Text Service";
-    return profiles->RegisterProfile(DictateSpeechClass, InputLanguage(), DictateSpeechProfile,
+    result = profiles->RegisterProfile(DictateSpeechClass, language, DictateSpeechProfile,
         name, static_cast<ULONG>(std::size(name) - 1), serverPath.c_str(), static_cast<ULONG>(serverPath.size()),
         0, KeyboardProfile() ? GetKeyboardLayout(0) : nullptr, 0, TRUE, 0);
+    if (FAILED(result)) return result;
+    TF_INPUTPROCESSORPROFILE profile{};
+    auto found = profiles->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, language, DictateSpeechClass,
+        DictateSpeechProfile, nullptr, &profile);
+    std::printf("After RegisterProfile: lookup 0x%08lx, registered language 0x%04x, input language 0x%04x\n",
+        found, language, InputLanguage());
+    if (FAILED(found)) {
+        const auto added = legacy->AddLanguageProfile(DictateSpeechClass, language, DictateSpeechProfile,
+            name, static_cast<ULONG>(std::size(name) - 1), serverPath.c_str(), static_cast<ULONG>(serverPath.size()), 0);
+        found = profiles->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, language, DictateSpeechClass,
+            DictateSpeechProfile, nullptr, &profile);
+        std::printf("After AddLanguageProfile (0x%08lx): lookup 0x%08lx\n", added, found);
+    }
+    return legacy->EnableLanguageProfile(DictateSpeechClass, language, DictateSpeechProfile, TRUE);
 }
 
 void Pump() {
