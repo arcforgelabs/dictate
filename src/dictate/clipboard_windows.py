@@ -55,11 +55,13 @@ _HANDLE_FORMATS = {
 }
 # OLE's own plumbing: points at the source app's live data object. Copying it
 # would make a later paste talk to that object instead of the saved formats.
-_SKIPPED_NAMES = {"DataObject", "Ole Private Data"}
+_OLE_TRANSPORT_FORMATS = {"DataObject", "Ole Private Data"}
 
 EXCLUDE_FROM_MONITORS = "ExcludeClipboardContentFromMonitorProcessing"
 CAN_INCLUDE_IN_HISTORY = "CanIncludeInClipboardHistory"
 CAN_UPLOAD_TO_CLOUD = "CanUploadToCloudClipboard"
+_SCREENSHOT_FORMATS = {"PNG", EXCLUDE_FROM_MONITORS, CAN_INCLUDE_IN_HISTORY, CAN_UPLOAD_TO_CLOUD}
+_DIB_FORMATS = {CF_DIB, CF_DIBV5}
 
 WM_RENDERFORMAT = 0x0305
 WM_RENDERALLFORMATS = 0x0306
@@ -80,6 +82,21 @@ def format_is_copyable(fmt: int) -> bool:
     if fmt in _HANDLE_FORMATS:
         return False
     return not CF_PRIVATEFIRST <= fmt <= CF_GDIOBJLAST
+
+
+def _restorable_snapshot(items: list[ClipboardItem], skipped: list[tuple[int, str]]) -> bool:
+    if not skipped:
+        return True
+    if not any(item.format in _DIB_FORMATS for item in items):
+        return False
+    # Windows regenerates CF_BITMAP from a saved DIB. A static screenshot
+    # does not need OLE's live data object, as long as every payload format
+    # was copied. Leave other OLE payloads alone.
+    screenshot = all(item.format in _DIB_FORMATS or item.name in _SCREENSHOT_FORMATS for item in items)
+    return all(
+        fmt == CF_BITMAP or (screenshot and name in _OLE_TRANSPORT_FORMATS)
+        for fmt, name in skipped
+    )
 
 
 class ClipboardBusyError(OSError):
@@ -401,7 +418,7 @@ class WindowsClipboardSession:
         self._open()
         try:
             items: list[ClipboardItem] = []
-            skipped = 0
+            skipped: list[tuple[int, str]] = []
             fmt = 0
             while True:
                 ctypes.set_last_error(0)  # type: ignore[attr-defined]
@@ -413,13 +430,13 @@ class WindowsClipboardSession:
                     break
                 item = self._copy_format(fmt)
                 if item is None:
-                    skipped += 1
+                    skipped.append((fmt, _format_name(win, fmt)))
                 else:
                     items.append(item)
-            if self._require_complete_snapshot and skipped:
+            if self._require_complete_snapshot and not _restorable_snapshot(items, skipped):
                 raise ClipboardBusyError("the clipboard contains formats that cannot be restored")
             self._snapshot_sequence = int(win.GetClipboardSequenceNumber())
-            return WindowsSnapshot(tuple(items), skipped)
+            return WindowsSnapshot(tuple(items), len(skipped))
         finally:
             win.CloseClipboard()
 
@@ -428,7 +445,7 @@ class WindowsClipboardSession:
         if not format_is_copyable(fmt):
             return None
         name = _format_name(win, fmt)
-        if name in _SKIPPED_NAMES:
+        if name in _OLE_TRANSPORT_FORMATS:
             return None
         handle = win.GetClipboardData(fmt)
         if not handle:
