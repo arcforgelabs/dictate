@@ -1,9 +1,7 @@
 # Microsoft Store Automation
 
-> Historical reference only. Dictate is now Linux-only, with no official
-> deployment or Windows/Store publishing pipeline. The procedures below are
-> retired, not current operating instructions. Existing binaries, Store product
-> and signing identities are preserved; no Store API change is authorized here.
+> Historical Store automation. For the current MSIX builder and manual
+> Partner Center submission path, see [release policy](RELEASING.md).
 
 
 This runbook covers the non-secret automation pieces for publishing Dictate

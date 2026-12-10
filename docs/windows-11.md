@@ -1,9 +1,8 @@
 # Historical Windows 11 Support
 
-> Historical reference only. Dictate is now Linux-only, with no official
-> deployment or Windows/Store publishing pipeline. The procedures below are
-> retired, not current operating instructions. Existing binaries, Store product
-> and signing identities are preserved; no Store API change is authorized here.
+> These instructions describe historical installers and Store releases.
+> See [Windows 11 packaging](desktop-packaging.md#windows-11-packages)
+> for the current build and testing path.
 
 
 Windows 11 was a supported desktop target before the Linux-only decision. The normal path is the
