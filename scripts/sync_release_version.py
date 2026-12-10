@@ -87,6 +87,9 @@ def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
             (r'(?m)^  "version": "[^"]+",', f'  "version": "{version}",')
         ],
         ROOT / "pyproject.toml": [(r'(?m)^version = "[^"]+"', f'version = "{version}"')],
+        ROOT / "uv.lock": [
+            (r'(?m)(^name = "dictate"\nversion = )"[^"]+"', rf'\g<1>"{version}"')
+        ],
         ROOT / "ui-shell" / "src-tauri" / "Cargo.toml": [
             (r'(?m)^version = "[^"]+"', f'version = "{version}"')
         ],

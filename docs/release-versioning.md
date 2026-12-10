@@ -8,9 +8,12 @@ Linux and Windows source work. See [source/release policy](RELEASING.md).
 
 Keep pyproject.toml, package.json and src/dictate/version.py consistent. Run
 `python scripts/release_check.py` and `npm run changelog:check`.
-Versions use YYYY.M.N, where N is the release count in the month; existing
-correction suffixes remain readable. Do not bump a version just to merge a
-pipeline cleanup.
+Stable releases use `YYYY.M.N` and Git tags use `vYYYY.M.N`, as in ArcForge
+Platform. The first release each UTC month uses `N=1`. Each later stable
+release, including a fix, takes the next number. Historical correction suffixes
+remain readable. Run `python scripts/calver.py next` to pick the next version
+and `python scripts/sync_release_version.py` to prepare its metadata on the
+`release/YYYY.M.N` branch.
 
 ## Historical distribution compatibility
 

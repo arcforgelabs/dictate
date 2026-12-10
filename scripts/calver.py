@@ -57,33 +57,13 @@ def next_version(tags: Iterable[str], today: date | None = None) -> str:
 
 
 def require_next(version: str, tags: Iterable[str], today: date | None = None) -> None:
-    """Refuse a version that is not the next release this month.
-
-    A legacy correction X-K is still allowed when X is the latest stable
-    release this month and X-K is not tagged yet.
-    """
-    tags = list(tags)
-    parsed = parse_version(version)
-    if parsed is None:
-        raise ReleaseVersionError(f"expected CalVer YYYY.M.N or YYYY.M.N-K, got: {version}")
+    """Require the next monthly stable number for a new release."""
     expected = next_version(tags, today)
-    year, month, count, correction = parsed
-    if not correction:
-        if version.removeprefix("v") != expected:
-            raise ReleaseVersionError(
-                f"{version} is not the next release this month, {expected}. "
-                "N counts releases in the month; it is not the day."
-            )
-        return
-    released = stable_versions(tags)
-    latest_base = f"{year}.{month}.{count}"
-    if expected != f"{year}.{month}.{count + 1}" or (year, month, count, 0) not in released:
+    if version.removeprefix("v") != expected:
         raise ReleaseVersionError(
-            f"{version} corrects {latest_base}, which is not the latest release this month. "
-            f"Use the next release, {expected}."
+            f"{version} is not the next YYYY.M.N release. Use {expected}; "
+            "N is the release count in the month."
         )
-    if parsed in released:
-        raise ReleaseVersionError(f"{version} is already tagged. Use the next release, {expected}.")
 
 
 def git_tags(root: Path = ROOT) -> list[str]:

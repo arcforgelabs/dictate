@@ -98,10 +98,10 @@ class ReleaseNumberTests(unittest.TestCase):
                 with self.assertRaises(self.calver.ReleaseVersionError):
                     self.calver.require_next(version, tags, self.october)
 
-    def test_require_next_allows_a_correction_of_the_latest_release_only(self) -> None:
+    def test_require_next_uses_a_new_monthly_number_for_fixes(self) -> None:
         tags = ["v2026.10.1", "v2026.10.2", "v2026.10.2-1"]
-        self.calver.require_next("2026.10.2-2", tags, self.october)
-        for version in ("2026.10.2-1", "2026.10.1-1"):
+        self.calver.require_next("2026.10.3", tags, self.october)
+        for version in ("2026.10.2-1", "2026.10.2-2", "2026.10.1-1"):
             with self.subTest(version=version):
                 with self.assertRaises(self.calver.ReleaseVersionError):
                     self.calver.require_next(version, tags, self.october)
