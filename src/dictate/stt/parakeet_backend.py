@@ -170,6 +170,7 @@ class ParakeetSpeechToText(SpeechToText):
 
     backend_name = "parakeet"
     capabilities = SttCapabilities(
+        supports_live_preview=True,
         supports_hotwords=False,
         supports_prompt_bias=False,
         supports_language_hint=False,

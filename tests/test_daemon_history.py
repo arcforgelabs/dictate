@@ -321,6 +321,57 @@ class DaemonHistoryTests(unittest.TestCase):
             self.assertEqual(len(entries), 1)
             self.assertEqual(entries[0].text, "saved anyway")
 
+    def test_windows_dictation_finishes_in_history_when_the_original_field_is_lost(self) -> None:
+        from unittest.mock import patch
+
+        from dictate.daemon import Daemon, SAMPLE_RATE
+        from dictate.outputs import WindowsTextOutput
+        from dictate.windows_focus import NoWritableFocus
+
+        class TestRecorder(_SilenceHookRecorder):
+            def stop(self) -> np.ndarray:
+                self.is_recording = False
+                return np.ones(3 * SAMPLE_RATE, dtype=np.float32)
+
+        stt = _ChunkingStt({
+            SAMPLE_RATE: "Let us meet again.",
+            2 * SAMPLE_RATE: "Let us meet at four.",
+            3 * SAMPLE_RATE: "Let us meet at four for the review.",
+        })
+        stt.capabilities = SttCapabilities(supports_live_preview=True)
+        events, statuses = [], []
+        recorder = TestRecorder()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("dictate.windows_focus.EditorWatch") as bind_editor,
+            patch("dictate.windows_text.send_text", side_effect=NoWritableFocus("The original text field lost focus.")) as send,
+        ):
+            store = HistoryStore(path=Path(tmp) / "h.json")
+            daemon = Daemon(
+                stt, output=WindowsTextOutput(), history_store=store, recorder=recorder,
+                transcript_callback=events.append, status_callback=statuses.append,
+            )
+            self.assertTrue(daemon._start_recording())
+            recorder.emit_samples(np.ones(SAMPLE_RATE, dtype=np.float32))
+            self.assertTrue(daemon._process_live_preview())
+            self.assertTrue(recorder.is_recording)
+            recorder.emit_samples(np.ones(SAMPLE_RATE, dtype=np.float32))
+            self.assertTrue(daemon._process_live_preview())
+            self.assertEqual(store.load(), [])
+            daemon._finalize_recording()
+            daemon._handle_final_chunk(daemon._audio_queue.get_nowait())
+
+            self.assertEqual(stt.calls, [SAMPLE_RATE, 2 * SAMPLE_RATE, 3 * SAMPLE_RATE])
+            self.assertEqual([(ev["phase"], ev["text"]) for ev in events], [
+                ("partial", "Let us meet again."),
+                ("partial", "Let us meet at four."),
+                ("final", "Let us meet at four for the review."),
+            ])
+            self.assertEqual([entry.text for entry in store.load()], ["Let us meet at four for the review."])
+            send.assert_called_once_with("Let us meet at four for the review.", bind_editor.return_value)
+            bind_editor.return_value.close.assert_called_once()
+            self.assertIn("Saved in Dictate history.", statuses[-1])
+
     def test_recording_callback_tracks_capture_start_and_stop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             from dictate.daemon import Daemon

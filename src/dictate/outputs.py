@@ -10,7 +10,7 @@ import sys
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from dictate.clipboard_keeper import (
     ClipboardKeeper,
@@ -20,6 +20,9 @@ from dictate.clipboard_keeper import (
 )
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from dictate.windows_focus import EditorWatch
 
 
 class OutputError(RuntimeError):
@@ -228,13 +231,26 @@ class PynputOutput:
 @dataclass(slots=True)
 class WindowsTextOutput:
     name: str = "windows-text"
+    target: EditorWatch | None = None
+
+    def for_recording(self) -> WindowsTextOutput:
+        from dictate.windows_focus import EditorWatch
+
+        return WindowsTextOutput(target=EditorWatch())
+
+    def close(self) -> None:
+        if self.target is not None:
+            self.target.close()
 
     def send(self, text: str) -> None:
         from dictate.windows_focus import NoWritableFocus
         from dictate.windows_text import send_text
 
         try:
-            send_text(text)
+            if self.target is None:
+                send_text(text)
+            else:
+                send_text(text, self.target)
         except NoWritableFocus as exc:
             raise OutputTargetUnavailable(str(exc)) from exc
         except (OSError, UnicodeError) as exc:
