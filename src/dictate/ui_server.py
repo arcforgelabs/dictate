@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 import tempfile
 import threading
 from dataclasses import asdict, dataclass, field
@@ -939,6 +940,11 @@ class _UiHttpServer(ThreadingHTTPServer):
     # check (a TCP connect) then fails and it deletes the handshake.
     request_queue_size = 128
     daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if isinstance(sys.exception(), (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
 
 
 @dataclass

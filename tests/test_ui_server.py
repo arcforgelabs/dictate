@@ -7,6 +7,7 @@ import unittest
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ from dictate.ui_server import (
     EventBroker,
     UiBackend,
     UiPrefsStore,
+    _UiHttpServer,
     serve,
     write_runtime_handshake,
 )
@@ -907,6 +909,29 @@ class HttpIntegrationTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as resp:
             self.assertEqual(resp.status, 204)
             self.assertEqual(resp.headers["Access-Control-Allow-Origin"], "*")
+
+
+class HttpErrorHandlingTests(unittest.TestCase):
+    def test_transport_disconnects_do_not_emit_server_tracebacks(self) -> None:
+        address = ("127.0.0.1", 0)
+        request = object()
+        with (
+            _UiHttpServer(address, BaseHTTPRequestHandler, bind_and_activate=False) as server,
+            patch("http.server.ThreadingHTTPServer.handle_error") as handle_error,
+        ):
+            for error in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                with self.subTest(error=error):
+                    try:
+                        raise error
+                    except error:
+                        server.handle_error(request, address)
+            handle_error.assert_not_called()
+
+            try:
+                raise ValueError("unexpected request failure")
+            except ValueError:
+                server.handle_error(request, address)
+            handle_error.assert_called_once_with(request, address)
 
 
 class HandshakeTests(unittest.TestCase):
