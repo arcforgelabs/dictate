@@ -53,17 +53,30 @@ class _TeeStderr:
         self.primary = primary
         self.secondary = secondary
 
-    def write(self, data: str) -> int:
+    def write_terminal(self, data: str) -> None:
         if self.primary is not None:
-            self.primary.write(data)
+            try:
+                self.primary.write(data)
+            except (OSError, ValueError):
+                # A detached Windows app can inherit an unusable stderr handle.
+                self.primary = None
+
+    def flush_terminal(self) -> None:
+        if self.primary is not None:
+            try:
+                self.primary.flush()
+            except (OSError, ValueError):
+                self.primary = None
+
+    def write(self, data: str) -> int:
+        self.write_terminal(data)
         self.secondary.write(data)
         # Keep startup diagnostics on disk even if the process is terminated abruptly.
         self.secondary.flush()
         return len(data)
 
     def flush(self) -> None:
-        if self.primary is not None:
-            self.primary.flush()
+        self.flush_terminal()
         self.secondary.flush()
 
     def close(self) -> None:
@@ -89,9 +102,8 @@ def echo_dictated_text(label: str, text: str) -> None:
     full = f"\r  {label}: {text}\n"
     redacted = f"\r  {label}: {_redacted(text)}\n"
     if isinstance(stream, _TeeStderr):
-        if stream.primary is not None:
-            stream.primary.write(full if _is_tty(stream.primary) else redacted)
-            stream.primary.flush()
+        stream.write_terminal(full if _is_tty(stream.primary) else redacted)
+        stream.flush_terminal()
         stream.secondary.write(redacted)
         stream.secondary.flush()
         return
