@@ -32,6 +32,9 @@ struct BridgeFrame {
     HRESULT comActivation;
     HRESULT profileActivation;
     HRESULT legacyActivation;
+    HRESULT sessionActivation;
+    HRESULT profileInfo;
+    DWORD profileFlags;
     LANGID hostLanguage;
     wchar_t firstField[256];
     wchar_t secondField[256];

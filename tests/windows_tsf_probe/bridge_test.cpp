@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <filesystem>
+#include <iostream>
 #include <iterator>
 
 namespace {
@@ -32,6 +33,12 @@ bool HostedRunner() {
     return std::wstring_view(value) == L"github-hosted";
 }
 
+bool KeyboardProfile() {
+    wchar_t mode[20]{};
+    GetEnvironmentVariableW(L"DICTATE_TSF_PROOF_PROFILE", mode, static_cast<DWORD>(std::size(mode)));
+    return std::wstring_view(mode) == L"keyboard";
+}
+
 HRESULT InputProfiles(ComPtr<ITfInputProcessorProfileMgr>& profiles) {
     return CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles));
 }
@@ -48,9 +55,10 @@ HRESULT RegisterProfile(const std::filesystem::path& directory, bool remove) {
     if (!StringFromGUID2(DictateSpeechClass, clsid, static_cast<int>(std::size(clsid)))) return E_FAIL;
     const auto clsidKey = L"Software\\Classes\\CLSID\\" + std::wstring(clsid);
     const auto serverPath = (directory / L"dictate-tsf-proof.dll").wstring();
+    const auto& category = KeyboardProfile() ? GUID_TFCAT_TIP_KEYBOARD : GUID_TFCAT_TIP_SPEECH;
     if (remove) {
         profiles->UnregisterProfile(DictateSpeechClass, InputLanguage(), DictateSpeechProfile, 0);
-        categories->UnregisterCategory(DictateSpeechClass, GUID_TFCAT_TIP_SPEECH, DictateSpeechClass);
+        categories->UnregisterCategory(DictateSpeechClass, category, DictateSpeechClass);
         const auto deleted = RegDeleteTreeW(HKEY_CURRENT_USER, clsidKey.c_str());
         return deleted == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(deleted);
     }
@@ -67,12 +75,12 @@ HRESULT RegisterProfile(const std::filesystem::path& directory, bool remove) {
     }
     RegCloseKey(server);
     if (stored != ERROR_SUCCESS) return HRESULT_FROM_WIN32(stored);
-    result = categories->RegisterCategory(DictateSpeechClass, GUID_TFCAT_TIP_SPEECH, DictateSpeechClass);
+    result = categories->RegisterCategory(DictateSpeechClass, category, DictateSpeechClass);
     if (FAILED(result)) return result;
-    constexpr wchar_t name[] = L"Dictate CI Speech Profile";
+    constexpr wchar_t name[] = L"Dictate CI Text Service";
     return profiles->RegisterProfile(DictateSpeechClass, InputLanguage(), DictateSpeechProfile,
         name, static_cast<ULONG>(std::size(name) - 1), serverPath.c_str(), static_cast<ULONG>(serverPath.size()),
-        0, nullptr, 0, TRUE, 0);
+        0, KeyboardProfile() ? GetKeyboardLayout(0) : nullptr, 0, TRUE, 0);
 }
 
 void Pump() {
@@ -134,6 +142,10 @@ int Host(const std::filesystem::path& directory, bool useProfile) {
             legacy->GetCurrentLanguage(&frame->hostLanguage);
             legacy->EnableLanguageProfile(DictateSpeechClass, frame->hostLanguage, DictateSpeechProfile, TRUE);
         }
+        TF_INPUTPROCESSORPROFILE found{};
+        frame->profileInfo = profiles->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, frame->hostLanguage,
+            DictateSpeechClass, DictateSpeechProfile, nullptr, &found);
+        frame->profileFlags = found.dwFlags;
         frame->profileActivation = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, frame->hostLanguage,
             DictateSpeechClass, DictateSpeechProfile, nullptr, TF_IPPMF_FORPROCESS | TF_IPPMF_ENABLEPROFILE);
         frame->legacyActivation = E_NOTIMPL;
@@ -141,7 +153,12 @@ int Host(const std::filesystem::path& directory, bool useProfile) {
             frame->legacyActivation = legacy->ActivateLanguageProfile(DictateSpeechClass, frame->hostLanguage,
                 DictateSpeechProfile);
         }
-        if (frame->profileActivation != S_OK && frame->legacyActivation != S_OK) return 11;
+        frame->sessionActivation = E_NOTIMPL;
+        if (frame->profileActivation != S_OK && frame->legacyActivation != S_OK) {
+            frame->sessionActivation = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, frame->hostLanguage,
+                DictateSpeechClass, DictateSpeechProfile, nullptr, TF_IPPMF_FORSESSION | TF_IPPMF_ENABLEPROFILE);
+            if (frame->sessionActivation != S_OK) return 11;
+        }
         Pump();
     }
 
@@ -197,6 +214,28 @@ bool Check(HRESULT result, const char* label, HRESULT expected = S_OK) {
     std::printf("%s: %s (0x%08lx)\n", label, pass ? "pass" : "failed", result);
     return pass;
 }
+
+bool Relay(BridgeFrame& frame) {
+    if (Request(frame, Command::begin) != S_OK) return false;
+    std::puts("ready");
+    std::fflush(stdout);
+    for (std::string line; std::getline(std::cin, line);) {
+        const bool commit = line.starts_with("commit\t");
+        if ((!commit && !line.starts_with("update\t")) || line.size() > 16000) return false;
+        const auto bytes = std::string_view(line).substr(7);
+        const auto size = static_cast<int>(bytes.size());
+        const auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), size, nullptr, 0);
+        if (count <= 0 || static_cast<unsigned>(count) > std::size(frame.transcript)) return false;
+        std::wstring text(static_cast<size_t>(count), L'\0');
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), size, text.data(), count) != count) return false;
+        if (Request(frame, commit ? Command::commit : Command::revise, text) != S_OK) return false;
+        if (!Snapshot(frame, 1, L"Before |" + text + L" After")) return false;
+        std::puts(commit ? "committed" : "updated");
+        std::fflush(stdout);
+        if (commit) return true;
+    }
+    return false;
+}
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -234,7 +273,9 @@ int wmain(int argc, wchar_t** argv) {
         nullptr, nullptr, &startup, &child)) return 4;
     const auto ready = Await(&frame->hostReady, 1) && frame->targetProcess == child.dwProcessId;
     bool passed = ready;
-    if (ready) {
+    if (ready && mode == L"--relay") {
+        passed = Relay(*frame);
+    } else if (ready) {
         passed = Check(Request(*frame, Command::begin), "start composition in editor process")
             && Check(Request(*frame, Command::revise, L"Let us meet again."), "first whole-word result")
             && Snapshot(*frame, 1, L"Before |Let us meet again. After")
@@ -254,8 +295,9 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("Isolated editor: %s (host exit %lu, last HRESULT 0x%08lx)\n",
         passed ? "exact snapshots" : "test failed", exitCode, frame->result);
     if (registered) {
-        std::printf("COM activation: 0x%08lx, profile activation: 0x%08lx, legacy activation: 0x%08lx, language: 0x%04x\n",
-            frame->comActivation, frame->profileActivation, frame->legacyActivation, frame->hostLanguage);
+        std::printf("COM: 0x%08lx, profile lookup: 0x%08lx, flags: 0x%08lx, process: 0x%08lx, legacy: 0x%08lx, session: 0x%08lx, language: 0x%04x\n",
+            frame->comActivation, frame->profileInfo, frame->profileFlags, frame->profileActivation,
+            frame->legacyActivation, frame->sessionActivation, frame->hostLanguage);
     }
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);

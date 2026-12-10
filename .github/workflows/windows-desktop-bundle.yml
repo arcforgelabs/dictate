@@ -30,9 +30,15 @@ env:
 jobs:
   tsf-activation-proof:
     if: github.ref_name == 'codex/windows-tsf-activation-probe'
-    name: Windows TSF speech-profile proof
+    name: Windows TSF ${{ matrix.profile }} profile proof
     runs-on: windows-2025
     timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [speech, keyboard]
+    env:
+      DICTATE_TSF_PROOF_PROFILE: ${{ matrix.profile }}
     defaults:
       run:
         working-directory: tests/windows_tsf_probe
