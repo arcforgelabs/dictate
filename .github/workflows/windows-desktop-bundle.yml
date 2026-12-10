@@ -2,6 +2,11 @@ name: Windows bundles
 
 on:
   workflow_dispatch:
+    inputs:
+      inline_text:
+        description: Build the system-wide live text NSIS installer
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/windows-desktop-bundle.yml'
@@ -57,8 +62,18 @@ jobs:
           python scripts/sync_release_version.py $version --check
 
       - name: Build direct Windows installers
-        if: matrix.package == 'direct'
+        if: matrix.package == 'direct' && !inputs.inline_text
         run: .\scripts\build-windows-desktop.ps1 -Bundles "msi,nsis"
+
+      - name: Build the Windows live text installer
+        if: matrix.package == 'direct' && inputs.inline_text
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $installation) { throw 'Visual Studio C++ build tools are unavailable.' }
+          Import-Module (Join-Path $installation 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $installation -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          .\scripts\build-windows-desktop.ps1 -WithInlineText
 
       - name: Build Store MSIX
         if: matrix.package == 'store'
@@ -88,9 +103,13 @@ jobs:
       - name: Record installer and desktop executable checksums
         env:
           PACKAGE_KIND: ${{ matrix.package }}
+          INLINE_TEXT: ${{ inputs.inline_text }}
         run: |
           $installers = if ($env:PACKAGE_KIND -eq 'store') {
             Get-ChildItem packaging/msix/out -Filter *.msix -File
+          } elseif ($env:INLINE_TEXT -eq 'true') {
+            Get-Item ui-shell/src-tauri/engine/text-service/dictate-tsf.dll -ErrorAction Stop | Out-Null
+            Get-ChildItem ui-shell/src-tauri/target/release/bundle/nsis -Filter *.exe -File
           } else {
             $msi = Get-ChildItem ui-shell/src-tauri/target/release/bundle/msi -Filter *.msi -File
             $nsis = Get-ChildItem ui-shell/src-tauri/target/release/bundle/nsis -Filter *.exe -File
@@ -113,7 +132,7 @@ jobs:
       - name: Upload Windows installers
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: windows-${{ matrix.package }}-x64
+          name: ${{ matrix.package == 'direct' && inputs.inline_text && 'windows-direct-live-text-x64' || format('windows-{0}-x64', matrix.package) }}
           retention-days: 14
           if-no-files-found: error
           path: |

@@ -47,6 +47,14 @@ MSI and NSIS installers and an MSIX package for the existing Store listing.
 It checks version metadata, starts the packaged engine and records SHA-256
 checksums for the installers and desktop executable.
 
+Select **Build the system-wide live text NSIS installer** on a manual run for
+the x64 Windows live text build. To build it locally, run
+`scripts/build-windows-desktop.ps1 -WithInlineText` from an x64 Visual Studio
+Developer PowerShell. The installer requires administrator access and registers
+the Windows text service from the default Program Files installation folder.
+Compatible editors show and revise the draft during dictation. Other writable
+editors receive the final transcript on release.
+
 Test install, launch, Right Ctrl dictation and upgrade with saved settings
 and history on Windows 11 before offering an update. Use the Store MSIX for
 public distribution so Microsoft handles signing during certification. See
