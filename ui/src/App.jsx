@@ -326,12 +326,7 @@ function AboutDialog() {
           )}
         </div>
 
-        <div className="about-note">
-          Transcription runs on this machine.{" "}
-          <a href="https://arcforgelabs.github.io/dictate/privacy/" target="_blank" rel="noreferrer">Privacy policy</a>
-          {" · "}
-          <a href="https://arcforgelabs.github.io/dictate/terms/" target="_blank" rel="noreferrer">Terms</a>
-        </div>
+        <div className="about-note">Transcription runs on this machine. Nothing is sent anywhere.</div>
       </div>
     </div>
   );

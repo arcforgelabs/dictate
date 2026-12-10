@@ -561,7 +561,6 @@ button.minic:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border
 .about-secondary:hover:not(:disabled){background:var(--surface-3);}
 .about-primary:disabled,.about-secondary:disabled{opacity:.48;cursor:default;}
 .about-note{margin-top:10px;font-size:12.5px;line-height:1.4;color:var(--muted);}
-.about-note a{color:inherit;text-underline-offset:2px;}
 /* Themed tooltip — matches toast/surface tokens. */
 .tip-wrap{position:relative;display:inline-flex;vertical-align:middle;}
 .tip-wrap .tip{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);
