@@ -140,7 +140,8 @@ Copy-Item (Join-Path $EngineDist "*") $StageDir -Recurse -Force
 if (-not (Test-Path (Join-Path $StageDir "_internal") -PathType Container)) {
     throw "Staging did not copy the engine runtime folder to $StageDir\_internal"
 }
-$PackageVersion = if ($env:DICTATE_PACKAGE_VERSION) { $env:DICTATE_PACKAGE_VERSION } else { "2026.7.4" }
+$TauriConfigPath = Join-Path $Root "ui-shell\src-tauri\tauri.conf.json"
+$PackageVersion = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
 $Distribution = @{ distribution = "direct"; packageVersion = $PackageVersion } | ConvertTo-Json -Compress
 Set-Content -Path (Join-Path $StageDir "dictate-distribution.json") -Encoding ASCII -Value $Distribution
 

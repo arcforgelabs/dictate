@@ -4,7 +4,7 @@
 
 # Dictate
 
-Linux desktop dictation that types into the focused app. Press your configured
+Desktop dictation for Linux and Windows 11. Press your configured
 push-to-talk shortcut, speak, and release. You can also record a longer note
 and recover or export it from local history.
 
@@ -12,10 +12,9 @@ and recover or export it from local history.
 Audio and transcripts stay on your machine. Dictate runs Parakeet on the CPU,
 not a GPU. See [VISION.md](VISION.md) for product scope.
 
-Dictate is a **Linux-only open-source personal app**, developed when there is
-time. There is no official deployment or automated release publishing.
-Windows code, previously published binaries and Store identifiers are retained
-as historical material, not supported installation channels.
+Dictate is an open-source personal app, developed when there is time.
+[Windows 11 packages](docs/desktop-packaging.md#windows-11-packages) are
+built in CI for testing and preparation for a Microsoft Store update.
 
 ## Install on Linux
 

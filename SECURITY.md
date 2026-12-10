@@ -1,9 +1,8 @@
 # Security Policy
 
-Current support is Linux-only source/local builds, with no official deployment.
-Retained Windows/Store code and old distribution identities are historical;
-there is no current Windows signing, Store submission or self-hosted runner
-pipeline. Existing update consumers remain security-relevant.
+CI builds Linux and Windows packages with read-only permissions. Microsoft
+handles signing for MSIX packages submitted through Partner Center.
+Existing update consumers remain security-relevant.
 
 
 If you believe you found a security issue in Dictate, report it privately first.

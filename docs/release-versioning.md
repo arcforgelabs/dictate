@@ -2,7 +2,7 @@
 
 Dictate retains its existing CalVer versions and package identity. There is no
 automated publishing pipeline or official deployment; current development is
-Linux-only source work. See [source/release policy](RELEASING.md).
+Linux and Windows source work. See [source/release policy](RELEASING.md).
 
 ## Source metadata
 
@@ -25,5 +25,5 @@ contribution-record history is not rewritten by platform-support changes.
 
 A future publisher must independently validate its custody, trusted-publisher
 permissions, source provenance, Linux installation/update behavior and release
-notes. The old Windows gate and Store submission are not release prerequisites
-for the current Linux-only project.
+notes. See the [Windows 11 package checks](desktop-packaging.md#windows-11-packages)
+before preparing a Store update.

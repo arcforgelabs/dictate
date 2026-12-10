@@ -1,0 +1,114 @@
+name: Windows bundles
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-desktop-bundle.yml'
+      - 'src/**'
+      - 'ui/**'
+      - 'ui-shell/**'
+      - 'packaging/**'
+      - 'scripts/*windows*.ps1'
+      - 'scripts/prepare-parakeet-v2-int8-model.py'
+      - 'scripts/stage-notices.py'
+      - 'scripts/sync_release_version.py'
+      - 'scripts/release_check.py'
+      - 'package.json'
+      - 'pyproject.toml'
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  bundle:
+    name: Windows x64 / ${{ matrix.package }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: direct
+            engine: ui-shell/src-tauri/engine
+          - package: store
+            engine: packaging/msix/dist/engine
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify source version
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          python scripts/sync_release_version.py $version --check
+
+      - name: Build direct Windows installers
+        if: matrix.package == 'direct'
+        run: .\scripts\build-windows-desktop.ps1 -Bundles "msi,nsis"
+
+      - name: Build Store MSIX
+        if: matrix.package == 'store'
+        run: .\scripts\build-windows-msix-store.ps1
+
+      - name: Verify packaged distribution metadata
+        env:
+          PACKAGE_KIND: ${{ matrix.package }}
+          ENGINE_DIR: ${{ matrix.engine }}
+        run: |
+          $expected = (Get-Content ui-shell/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $marker = Get-Content (Join-Path $env:ENGINE_DIR dictate-distribution.json) -Raw | ConvertFrom-Json
+          if ($marker.distribution -ne $env:PACKAGE_KIND -or $marker.packageVersion -ne $expected) {
+            throw "Expected $env:PACKAGE_KIND $expected, got $($marker.distribution) $($marker.packageVersion)"
+          }
+
+      - name: Cold-start the packaged engine
+        env:
+          ENGINE_DIR: ${{ matrix.engine }}
+        run: .\scripts\windows-engine-smoke.ps1 -EngineDir $env:ENGINE_DIR
+
+      - name: Record installer and desktop executable checksums
+        env:
+          PACKAGE_KIND: ${{ matrix.package }}
+        run: |
+          $installers = if ($env:PACKAGE_KIND -eq 'store') {
+            Get-ChildItem packaging/msix/out -Filter *.msix -File
+          } else {
+            $msi = Get-ChildItem ui-shell/src-tauri/target/release/bundle/msi -Filter *.msi -File
+            $nsis = Get-ChildItem ui-shell/src-tauri/target/release/bundle/nsis -Filter *.exe -File
+            if (-not $msi -or -not $nsis) {
+              throw "Expected both MSI and NSIS installers"
+            }
+            $msi
+            $nsis
+          }
+          if (-not $installers) {
+            throw "No installers were built"
+          }
+          $shell = Get-Item ui-shell/src-tauri/target/release/dictate-ui-shell.exe
+          $checksums = foreach ($file in @($installers) + $shell) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $checksums | Set-Content -LiteralPath "$env:RUNNER_TEMP/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: windows-${{ matrix.package }}-x64
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ui-shell/src-tauri/target/release/bundle/msi/*.msi
+            ui-shell/src-tauri/target/release/bundle/nsis/*.exe
+            packaging/msix/out/*.msix
+            ${{ runner.temp }}/SHA256SUMS.txt

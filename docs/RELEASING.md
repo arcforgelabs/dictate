@@ -1,14 +1,18 @@
 # Source and release policy
 
-Dictate is a Linux-only open-source personal app. There is no official
-deployment, release schedule, or automated GitHub/npm/Store publisher.
+Dictate is an open-source personal app for Linux and Windows 11. There is no
+release schedule or automated GitHub, npm or Store publisher.
 
 ## Supported path
 
 Develop and run from a trusted checkout using the Linux installers. CI checks
 Python, the Linux UI/shell, package metadata, clipboard integration and secrets.
-The existing manual desktop-bundle workflow builds downloadable CI artifacts;
-it does not create a GitHub Release, publish npm or deploy a service.
+The Linux and Windows bundle workflows build downloadable CI artifacts.
+The Windows workflow produces unsigned direct installers for testing and
+an unsigned MSIX for the existing Microsoft Store product.
+
+Use Partner Center to submit a tested MSIX to the existing product after
+maintainer approval. Microsoft handles MSIX signing during Store certification.
 
 ## Existing distributions
 
@@ -24,8 +28,6 @@ PRs do not edit release notes. See [versioning](release-versioning.md).
 
 ## Retired paths
 
-Windows builds/signing, the organization Windows release-gate runner, Microsoft
-Store submission, npm publishing and the business docs mirror are no longer
-part of this repository's active pipeline. Retained scripts and historical
-pages are not instructions to invoke them. No existing Store product, package,
-service or credential was changed by removing those source workflows.
+Direct installer signing, the organization Windows release-gate runner,
+automated Store submission, npm publishing and the business docs mirror
+remain retired. The old workflows and runbooks are historical references.
