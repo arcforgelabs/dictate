@@ -8,9 +8,10 @@ permalink: /privacy/
 
 Updated 11 December 2026.
 
-Dictate is a voice typing app from Arc Forge Labs. Your computer turns your
-speech into text. Arc Forge does not receive your audio or text. Dictate works
-without an account, subscription, or internet connection.
+This policy covers current versions of Dictate, a voice typing app from Arc
+Forge Labs. Your computer turns your speech into text. Arc Forge does not
+receive your audio or text. Dictate works without an account, subscription,
+or internet connection.
 
 ## What Dictate uses and keeps
 
@@ -46,16 +47,21 @@ no audio or dictation text.
 
 The Microsoft Store handles its own installs, updates and usage reports.
 Dictate sends no analytics, usage reports or crash reports. It turns off the
-built-in reports from ONNX Runtime and Hugging Face Hub. Dictate 2026.9.27
-and earlier did not turn those reports off. The older reports included model
-use or timing, and no audio or words.
+built-in reports from ONNX Runtime and Hugging Face Hub.
 
 GitHub hosts this page. If you contact Arc Forge, we use the details you share
 to answer your request. Public GitHub issues are visible to anyone. Check logs
 and remove personal details before sharing them.
 
+## Older versions
+
+Older versions offered accounts and cloud features. Those features were
+removed in September 2026. Dictate 2026.9.27 and earlier also sent model
+usage or timing reports through its speech libraries. ONNX Runtime reports
+included a device ID. The reports contained no audio or transcript text.
+
 ## Contact
 
 Email [hello@arcforge.au](mailto:hello@arcforge.au) for a privacy question or
-request. Read the [Dictate terms](https://arcforgelabs.github.io/dictate/terms/) and the
+request. See the [Dictate terms](https://arcforgelabs.github.io/dictate/terms/) and
 [third-party notices](https://github.com/arcforgelabs/dictate/blob/master/THIRD_PARTY_NOTICES.md).

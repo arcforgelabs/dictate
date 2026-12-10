@@ -30,7 +30,7 @@ for Dictate. Keep claims conservative and aligned with the current app behavior.
 ## Required URLs
 
 - Website: `https://arcforgelabs.github.io/dictate/`
-- Support URL: `https://github.com/arcforgelabs/dictate/issues`
+- Support URL: `https://arcforgelabs.github.io/dictate/#support`
 - Terms URL: `https://arcforgelabs.github.io/dictate/terms/`
   ([source](dictate-terms.md)).
 - Privacy policy URL: `https://arcforgelabs.github.io/dictate/privacy/`
