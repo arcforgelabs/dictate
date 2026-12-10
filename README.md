@@ -48,8 +48,9 @@ contain the current source.
 ## Use
 
 Open Dictate from the Linux launcher, hold your configured shortcut, speak and
-release. Dictation is pasted into the focused app, then the clipboard is
-restored. The tray and desktop window also provide capture controls and history.
+release. On Linux, Dictate pastes into the focused app and restores the
+clipboard. On Windows, Dictate inserts text directly without using the
+clipboard. The tray and desktop window also provide capture controls and history.
 
 ```bash
 dictate
