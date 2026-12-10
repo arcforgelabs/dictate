@@ -60,7 +60,7 @@ def main() -> int:
     else:
         for path, before, after in changes:
             if before != after:
-                path.write_text(after, encoding="utf-8")
+                path.write_text(after, encoding="utf-8", newline="\n")
 
     print(f"release metadata synchronized: {version}")
     return 0
