@@ -190,7 +190,8 @@ class ListingSourceTests(unittest.TestCase):
         module = load_msstore_module()
         listing = module.parse_listing((ROOT / "docs" / "msstore-listing.md").read_text())
         self.assertTrue(listing["shortDescription"])
-        self.assertIn("Parakeet", listing["description"])
+        self.assertIn("offline", listing["description"])
+        self.assertTrue(any("Parakeet" in feature for feature in listing["features"]))
         self.assertLessEqual(len(listing["features"]), 20)
         self.assertLessEqual(len(listing["keywords"]), 7)
         for word in ("Dictate Pro", "hosted", "subscription path"):
