@@ -5,11 +5,16 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from struct import iter_unpack
+from time import sleep
+
+from dictate.windows_focus import NoWritableFocus, focused_editor
 
 
 _INPUT_KEYBOARD = 1
 _KEYEVENTF_KEYUP = 0x0002
 _KEYEVENTF_UNICODE = 0x0004
+# Some editors consume rapid VK_PACKET events as repeated characters.
+_PACKET_INTERVAL_SECONDS = 0.006
 
 
 class _MouseInput(ctypes.Structure):
@@ -45,7 +50,25 @@ class _Input(ctypes.Structure):
 def send_text(text: str) -> None:
     if not text:
         return
-    code_units = [value for (value,) in iter_unpack("<H", text.encode("utf-16-le"))]
+    send_input = ctypes.WinDLL("user32", use_last_error=True).SendInput
+    send_input.argtypes = (wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int)
+    send_input.restype = wintypes.UINT
+
+    with focused_editor() as still_focused:
+        for index, character in enumerate(text):
+            if index:
+                sleep(_PACKET_INTERVAL_SECONDS)
+            if not still_focused():
+                raise NoWritableFocus("Focus changed during dictation.")
+            inputs = _unicode_inputs(character)
+            sent = send_input(len(inputs), inputs, ctypes.sizeof(_Input))
+            if sent != len(inputs):
+                raise OSError(f"Windows accepted {sent} of {len(inputs)} text input events")
+
+
+def _unicode_inputs(character: str) -> ctypes.Array:
+    # Keep both UTF-16 units of a supplementary character in the same call.
+    code_units = [value for (value,) in iter_unpack("<H", character.encode("utf-16-le"))]
     inputs = (_Input * (len(code_units) * 2))()
     for index, code_unit in enumerate(code_units):
         down, up = inputs[2 * index], inputs[2 * index + 1]
@@ -55,9 +78,4 @@ def send_text(text: str) -> None:
             scan_code=code_unit, flags=_KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP
         )
 
-    send_input = ctypes.WinDLL("user32", use_last_error=True).SendInput
-    send_input.argtypes = (wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int)
-    send_input.restype = wintypes.UINT
-    sent = send_input(len(inputs), inputs, ctypes.sizeof(_Input))
-    if sent != len(inputs):
-        raise OSError(f"Windows accepted {sent} of {len(inputs)} text input events")
+    return inputs

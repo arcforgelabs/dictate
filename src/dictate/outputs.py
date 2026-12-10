@@ -26,6 +26,10 @@ class OutputError(RuntimeError):
     """Raised when a text output backend fails."""
 
 
+class OutputTargetUnavailable(OutputError):
+    """There is no confirmed writable destination for typed text."""
+
+
 class BackendUnavailableError(RuntimeError):
     """Raised when no suitable typing backend is available."""
 
@@ -226,10 +230,13 @@ class WindowsTextOutput:
     name: str = "windows-text"
 
     def send(self, text: str) -> None:
+        from dictate.windows_focus import NoWritableFocus
         from dictate.windows_text import send_text
 
         try:
             send_text(text)
+        except NoWritableFocus as exc:
+            raise OutputTargetUnavailable(str(exc)) from exc
         except (OSError, UnicodeError) as exc:
             raise OutputError(f"Windows text input failed: {exc}") from exc
 
@@ -278,8 +285,10 @@ def _paste_output(typing_output: TextOutput) -> PasteOutput:
 def resolve_typing_backend(preferred: str = "auto") -> TextOutput:
     """Pick a backend that inserts completed dictations into the focused control."""
     session = detect_session_type()
-    if session == "windows" and preferred in {"auto", "pynput"}:
-        return WindowsTextOutput()
+    if session == "windows":
+        if preferred in {"auto", "pynput"}:
+            return WindowsTextOutput()
+        raise BackendUnavailableError(f"typing backend '{preferred}' is unavailable on Windows")
     if preferred != "auto":
         if preferred == "pynput":
             if not python_module_available("pynput"):
@@ -289,8 +298,7 @@ def resolve_typing_backend(preferred: str = "auto") -> TextOutput:
             raise BackendUnavailableError(
                 f"requested typing backend '{preferred}' is not installed"
             )
-        output = _build_typing_output(preferred)
-        return output if session == "windows" else _paste_output(output)
+        return _paste_output(_build_typing_output(preferred))
 
     if session == "wayland":
         candidates = ["wtype", "ydotool", "xdotool"]

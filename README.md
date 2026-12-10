@@ -50,7 +50,9 @@ contain the current source.
 Open Dictate from the Linux launcher, hold your configured shortcut, speak and
 release. On Linux, Dictate pastes into the focused app and restores the
 clipboard. On Windows, Dictate inserts text directly without using the
-clipboard. The tray and desktop window also provide capture controls and history.
+clipboard when it can confirm a focused, writable editor. If it cannot
+confirm the editor, it saves the transcript in Dictate history. The tray and
+desktop window also provide capture controls and history.
 
 ```bash
 dictate

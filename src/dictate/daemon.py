@@ -29,7 +29,7 @@ from dictate.hotkey_backend import (
     create_hotkey_backend,
 )
 from dictate.lexicon import LexiconMode
-from dictate.outputs import TextOutput
+from dictate.outputs import OutputTargetUnavailable, TextOutput
 from dictate.runtime_logging import echo_dictated_text
 from dictate.stt import SpeechToText, TranscriptSegment
 
@@ -948,15 +948,20 @@ class Daemon:
                 if result.status == "error":
                     return
                 return
+            history_saved = False
             try:
                 self.history_store.append(assembled_text)
             except Exception as exc:  # noqa: BLE001
                 print(f"\r  History save failed: {exc}", file=sys.stderr)
             else:
+                history_saved = True
                 self._notify_history_changed()
 
             try:
                 self.output.send(assembled_text)
+            except OutputTargetUnavailable as exc:
+                self._report_missing_output_target(exc, history_saved)
+                return
             except Exception as exc:  # noqa: BLE001
                 print(f"\r  Output backend failed ({self.output.name}): {exc}", file=sys.stderr)
                 return
@@ -1416,11 +1421,13 @@ class Daemon:
             timing = self._recording_timings.pop(recording_id, None)
         self._clear_recording_state(recording_id)
         step_started = time.perf_counter()
+        history_saved = False
         try:
             self.history_store.append(assembled_text)
         except Exception as exc:  # noqa: BLE001
             print(f"\r  History save failed: {exc}", file=sys.stderr)
         else:
+            history_saved = True
             self._notify_history_changed()
         if timing is not None:
             timing.history_s = time.perf_counter() - step_started
@@ -1428,6 +1435,9 @@ class Daemon:
         step_started = time.perf_counter()
         try:
             clipboard = self.output.send(assembled_text)
+        except OutputTargetUnavailable as exc:
+            self._report_missing_output_target(exc, history_saved)
+            return
         except Exception as exc:  # noqa: BLE001
             print(f"\r  Output backend failed ({self.output.name}): {exc}", file=sys.stderr)
             return
@@ -1445,6 +1455,10 @@ class Daemon:
         echo_dictated_text("Typed", assembled_text)
         if timing is not None:
             self._log_dictation_timing(timing, clipboard)
+
+    def _report_missing_output_target(self, error: OutputTargetUnavailable, saved: bool) -> None:
+        result = "Saved in Dictate history." if saved else "Could not save to Dictate history."
+        self._surface_status(f"{error} {result}")
 
     def _log_dictation_timing(self, timing: DictationTiming, clipboard: object) -> None:
         """Log the step timings once the clipboard is back, or now without a keeper."""

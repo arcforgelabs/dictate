@@ -5,8 +5,8 @@ clipboard around it. Two targets:
 
 - ``edit`` (default, works on a CI runner): a hidden Win32 EDIT control in this
   process. The paste is a WM_PASTE message, so no keyboard focus is needed.
-- ``notepad``: starts Notepad and sends the real Ctrl+V through the typing
-  backend Dictate uses (pynput). Needs an unlocked desktop.
+- ``notepad``: starts Notepad and sends text through Dictate's Windows typing
+  backend. Needs an unlocked desktop.
 
 Prints one JSON line. The text is synthetic, so printing it is fine.
 """
@@ -146,7 +146,7 @@ def _bring_to_front(user32: object, kernel32: object, hwnd: int) -> bool:
 
 
 def paste_into_notepad(text: str) -> dict[str, object]:
-    """Send the real Ctrl+V through Dictate's typing backend into Notepad.
+    """Send text through Dictate's Windows typing backend into Notepad.
 
     Notepad is left open; the PowerShell script reads its text back through
     UI Automation and, with -CloseNotepad, closes it.
@@ -154,6 +154,7 @@ def paste_into_notepad(text: str) -> dict[str, object]:
     from dictate.outputs import resolve_typing_backend
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
     kernel32 = ctypes.WinDLL("kernel32")
     user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
     user32.FindWindowW.restype = wintypes.HWND
@@ -172,19 +173,19 @@ def paste_into_notepad(text: str) -> dict[str, object]:
         return {"target": "notepad", "error": "Notepad window not found"}
     time.sleep(1.0)
     foreground = _bring_to_front(user32, kernel32, hwnd)
+    if not foreground:
+        return {"target": "notepad", "error": "Notepad is not in the foreground"}
 
+    sequence = user32.GetClipboardSequenceNumber()
     output = resolve_typing_backend("auto")
     output.send(text)
-    keeper = getattr(output, "keeper", None)
-    if keeper is not None:
-        keeper.wait_idle(10)
     return {
         "target": "notepad",
         "typing_backend": output.name,
         "notepad_was_foreground": foreground,
         # Checked by the PowerShell script through UI Automation.
         "pasted_matches": None,
-        "outcome": _outcome(keeper),
+        "clipboard_unchanged": bool(sequence and sequence == user32.GetClipboardSequenceNumber()),
     }
 
 
@@ -212,8 +213,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result = paste_into_edit(args.text) if args.target == "edit" else paste_into_notepad(args.text)
     print(json.dumps(result))
-    outcome = result.get("outcome") or {}
-    ok = bool(outcome.get("restored")) and result.get("pasted_matches") is not False
+    if args.target == "notepad":
+        ok = result.get("clipboard_unchanged") is True
+    else:
+        outcome = result.get("outcome") or {}
+        ok = bool(outcome.get("restored")) and result.get("pasted_matches") is not False
     return 0 if ok else 1
 
 
