@@ -135,10 +135,13 @@ class ClipboardKeeperTests(unittest.TestCase):
         self.assertTrue(session.closed)
 
     def test_windows_screenshot_backup_accepts_only_reconstructible_formats(self) -> None:
+        import struct
+
         from dictate.clipboard_keeper import ClipboardItem
         from dictate.clipboard_windows import CF_BITMAP, CF_DIB, CF_OWNERDISPLAY, _restorable_snapshot
 
-        dib = ClipboardItem(CF_DIB, b"saved DIB")
+        header = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 32, 0, 4, 0, 0, 0, 0)
+        dib = ClipboardItem(CF_DIB, header + b"\0\0\0\xff")
         png = ClipboardItem(0xC001, b"saved PNG", "PNG")
         screenshot_extras = [(CF_BITMAP, ""), (0xC002, "DataObject"), (0xC003, "Ole Private Data")]
         self.assertTrue(_restorable_snapshot([dib, png], screenshot_extras))
@@ -146,6 +149,9 @@ class ClipboardKeeperTests(unittest.TestCase):
         self.assertFalse(_restorable_snapshot([dib, png], [*screenshot_extras, (CF_OWNERDISPLAY, "")]))
         virtual_file = ClipboardItem(0xC004, b"descriptor", "FileGroupDescriptorW")
         self.assertFalse(_restorable_snapshot([dib, virtual_file], screenshot_extras))
+        self.assertFalse(_restorable_snapshot([dib, virtual_file], [(CF_BITMAP, "")]))
+        for unread in (b"", header, header + b"\0"):
+            self.assertFalse(_restorable_snapshot([ClipboardItem(CF_DIB, unread), png], screenshot_extras))
 
     def test_wsl_paste_does_not_send_a_new_copy_that_arrives_before_the_shortcut(self) -> None:
         from dictate.windows_wsl_clipboard import paste_into_wsl

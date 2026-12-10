@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import sys
 import threading
 import time
@@ -84,19 +85,34 @@ def format_is_copyable(fmt: int) -> bool:
     return not CF_PRIVATEFIRST <= fmt <= CF_GDIOBJLAST
 
 
+def _has_screenshot_pixels(item: ClipboardItem) -> bool:
+    if item.format not in _DIB_FORMATS or len(item.data) < 40:
+        return False
+    header, width, height, planes, depth, compression = struct.unpack_from("<IiiHHI", item.data)
+    if (header not in (40, 108, 124) or (item.format == CF_DIBV5 and header != 124)
+            or width <= 0 or height == 0 or planes != 1 or depth not in (24, 32)
+            or compression not in (0, 3)):
+        return False
+    masks = 12 if compression == 3 and header == 40 else 0
+    stride = ((width * depth + 31) // 32) * 4
+    return len(item.data) >= header + masks + stride * abs(height)
+
+
 def _restorable_snapshot(items: list[ClipboardItem], skipped: list[tuple[int, str]]) -> bool:
     if not skipped:
         return True
-    if not any(item.format in _DIB_FORMATS for item in items):
-        return False
     # Windows regenerates CF_BITMAP from a saved DIB. A static screenshot
     # does not need OLE's live data object, as long as every payload format
     # was copied. Leave other OLE payloads alone.
-    screenshot = all(item.format in _DIB_FORMATS or item.name in _SCREENSHOT_FORMATS for item in items)
-    return all(
-        fmt == CF_BITMAP or (screenshot and name in _OLE_TRANSPORT_FORMATS)
-        for fmt, name in skipped
-    )
+    if not any(item.format in _DIB_FORMATS for item in items):
+        return False
+    if not all(
+        _has_screenshot_pixels(item) if item.format in _DIB_FORMATS
+        else item.name in _SCREENSHOT_FORMATS and (item.name != "PNG" or bool(item.data))
+        for item in items
+    ):
+        return False
+    return all(fmt == CF_BITMAP or name in _OLE_TRANSPORT_FORMATS for fmt, name in skipped)
 
 
 class ClipboardBusyError(OSError):
