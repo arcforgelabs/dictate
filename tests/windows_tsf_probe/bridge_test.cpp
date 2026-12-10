@@ -101,10 +101,10 @@ int Host(const std::filesystem::path& directory, bool useProfile) {
     if (useProfile) {
         const auto setup = InputProfiles(profiles);
         if (FAILED(setup)) return 5;
-        const auto active = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, InputLanguage(),
-            DictateSpeechClass, DictateSpeechProfile, nullptr, TF_IPPMF_FORPROCESS | TF_IPPMF_ENABLEPROFILE);
-        frame->result = active;
-        if (active != S_OK) return 6;
+        ComPtr<ITfTextInputProcessor> comProbe;
+        frame->comActivation = CoCreateInstance(DictateSpeechClass, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&comProbe));
+        if (FAILED(frame->comActivation)) return 6;
     } else {
         const auto module = LoadLibraryW((directory / L"dictate-tsf-proof.dll").c_str());
         if (!module) return 5;
@@ -127,6 +127,23 @@ int Host(const std::filesystem::path& directory, bool useProfile) {
     SendMessageW(first, EM_SETSEL, 8, 8);
     Pump();
     if (GetFocus() != first) return 10;
+    if (useProfile) {
+        frame->hostLanguage = InputLanguage();
+        ComPtr<ITfInputProcessorProfiles> legacy;
+        if (SUCCEEDED(profiles.As(&legacy))) {
+            legacy->GetCurrentLanguage(&frame->hostLanguage);
+            legacy->EnableLanguageProfile(DictateSpeechClass, frame->hostLanguage, DictateSpeechProfile, TRUE);
+        }
+        frame->profileActivation = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, frame->hostLanguage,
+            DictateSpeechClass, DictateSpeechProfile, nullptr, TF_IPPMF_FORPROCESS | TF_IPPMF_ENABLEPROFILE);
+        frame->legacyActivation = E_NOTIMPL;
+        if (frame->profileActivation != S_OK && legacy) {
+            frame->legacyActivation = legacy->ActivateLanguageProfile(DictateSpeechClass, frame->hostLanguage,
+                DictateSpeechProfile);
+        }
+        if (frame->profileActivation != S_OK && frame->legacyActivation != S_OK) return 11;
+        Pump();
+    }
 
     frame->targetWindow = reinterpret_cast<UINT_PTR>(host);
     frame->targetThread = GetCurrentThreadId();
@@ -201,8 +218,8 @@ int wmain(int argc, wchar_t** argv) {
     const auto id = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
     const auto channel = L"Local\\DictateTsfProof-" + id;
     const auto desktopName = L"DictateTsfProof-" + id;
-    const auto desktop = CreateDesktopW(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-    if (!desktop) return 2;
+    const auto desktop = registered ? nullptr : CreateDesktopW(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (!registered && !desktop) return 2;
     const auto mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(BridgeFrame), channel.c_str());
     auto* frame = Map(mapping);
     if (!frame) return 3;
@@ -210,7 +227,7 @@ int wmain(int argc, wchar_t** argv) {
     SetEnvironmentVariableW(L"DICTATE_TSF_PROOF_CHANNEL", channel.c_str());
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
-    startup.lpDesktop = const_cast<wchar_t*>(desktopName.c_str());
+    startup.lpDesktop = registered ? nullptr : const_cast<wchar_t*>(desktopName.c_str());
     PROCESS_INFORMATION child{};
     std::wstring commandLine = L"\"" + std::wstring(executable) + (registered ? L"\" --registered-host" : L"\" --host");
     if (!CreateProcessW(executable, commandLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
@@ -236,10 +253,14 @@ int wmain(int argc, wchar_t** argv) {
     GetExitCodeProcess(child.hProcess, &exitCode);
     std::printf("Isolated editor: %s (host exit %lu, last HRESULT 0x%08lx)\n",
         passed ? "exact snapshots" : "test failed", exitCode, frame->result);
+    if (registered) {
+        std::printf("COM activation: 0x%08lx, profile activation: 0x%08lx, legacy activation: 0x%08lx, language: 0x%04x\n",
+            frame->comActivation, frame->profileActivation, frame->legacyActivation, frame->hostLanguage);
+    }
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
     UnmapViewOfFile(frame);
     CloseHandle(mapping);
-    CloseDesktop(desktop);
+    if (desktop) CloseDesktop(desktop);
     return passed && exitCode == 0 ? 0 : 1;
 }

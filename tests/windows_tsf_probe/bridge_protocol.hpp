@@ -29,6 +29,10 @@ struct BridgeFrame {
     volatile LONG hostRequest;
     volatile LONG hostReply;
     DWORD hostAction;
+    HRESULT comActivation;
+    HRESULT profileActivation;
+    HRESULT legacyActivation;
+    LANGID hostLanguage;
     wchar_t firstField[256];
     wchar_t secondField[256];
 };
