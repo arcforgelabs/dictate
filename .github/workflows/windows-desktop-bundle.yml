@@ -3,6 +3,13 @@ name: Windows bundles
 on:
   workflow_dispatch:
     inputs:
+      preview_version:
+        description: Optional YYYY.M.N-dev.K or YYYY.M.N-beta.K label. Defaults to a dev build.
+        type: string
+      release_build:
+        description: Build the stable direct installers and the Store package from the source version
+        type: boolean
+        default: false
       inline_text:
         description: Build the system-wide live text NSIS installer
         type: boolean
@@ -17,11 +24,14 @@ on:
       - 'scripts/*windows*.ps1'
       - 'scripts/prepare-parakeet-v2-int8-model.py'
       - 'scripts/stage-notices.py'
+      - 'scripts/calver.py'
       - 'scripts/sync_release_version.py'
       - 'scripts/release_check.py'
       - 'tests/test_windows_platform.py'
       - 'tests/test_ui_server.py'
+      - 'tests/test_update_status.py'
       - 'tests/test_msix_packaging.py'
+      - 'tests/test_version.py'
       - 'install-windows.ps1'
       - 'package.json'
       - 'pyproject.toml'
@@ -40,15 +50,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - package: direct
-            engine: ui-shell/src-tauri/engine
-          - package: store
-            engine: packaging/msix/dist/engine
+        package: ${{ fromJSON((github.event_name == 'pull_request' || inputs.release_build) && '["direct", "store"]' || '["direct"]') }}
+    env:
+      ENGINE_DIR: ${{ matrix.package == 'store' && 'packaging/msix/dist/engine' || 'ui-shell/src-tauri/engine' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           persist-credentials: false
+          fetch-tags: true
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "24.22.1"
@@ -57,13 +66,37 @@ jobs:
           python-version: "3.12"
 
       - name: Verify source version
+        env:
+          RELEASE_BUILD: ${{ inputs.release_build }}
+          REQUESTED_PREVIEW: ${{ inputs.preview_version }}
+          PYTHONPATH: src
         run: |
+          if ($env:RELEASE_BUILD -eq 'true' -and $env:REQUESTED_PREVIEW) {
+            throw 'Use either a preview version or a release build.'
+          }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           python scripts/sync_release_version.py $version --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest tests.test_version tests.test_msix_packaging
+
+      - name: Label the direct test build
+        if: matrix.package == 'direct' && !inputs.release_build
+        env:
+          REQUESTED_PREVIEW: ${{ inputs.preview_version }}
+        run: |
+          $version = $env:REQUESTED_PREVIEW
+          if (-not $version) {
+            $base = python scripts/calver.py next
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $version = "$base-dev.${env:GITHUB_RUN_NUMBER}"
+          }
+          python scripts/sync_release_version.py --preview $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "PREVIEW_VERSION=$version"
 
       - name: Build direct Windows installers
         if: matrix.package == 'direct' && !inputs.inline_text
-        run: .\scripts\build-windows-desktop.ps1 -Bundles "msi,nsis"
+        run: .\scripts\build-windows-desktop.ps1
 
       - name: Build the Windows live text installer
         if: matrix.package == 'direct' && inputs.inline_text
@@ -82,12 +115,11 @@ jobs:
       - name: Run Windows regression tests
         if: matrix.package == 'direct'
         run: |
-          .\packaging\.build-venv-windows\Scripts\python.exe -m unittest tests.test_windows_platform tests.test_ui_server.HttpErrorHandlingTests tests.test_msix_packaging
+          .\packaging\.build-venv-windows\Scripts\python.exe -m unittest tests.test_windows_platform tests.test_ui_server.HttpErrorHandlingTests
 
       - name: Verify packaged distribution metadata
         env:
           PACKAGE_KIND: ${{ matrix.package }}
-          ENGINE_DIR: ${{ matrix.engine }}
         run: |
           $expected = (Get-Content ui-shell/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $marker = Get-Content (Join-Path $env:ENGINE_DIR dictate-distribution.json) -Raw | ConvertFrom-Json
@@ -96,9 +128,9 @@ jobs:
           }
 
       - name: Cold-start the packaged engine
-        env:
-          ENGINE_DIR: ${{ matrix.engine }}
-        run: .\scripts\windows-engine-smoke.ps1 -EngineDir $env:ENGINE_DIR
+        run: |
+          $version = (Get-Content ui-shell/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          .\scripts\windows-engine-smoke.ps1 -EngineDir $env:ENGINE_DIR -ExpectedVersion $version
 
       - name: Record installer and desktop executable checksums
         env:
@@ -107,8 +139,10 @@ jobs:
         run: |
           $installers = if ($env:PACKAGE_KIND -eq 'store') {
             Get-ChildItem packaging/msix/out -Filter *.msix -File
-          } elseif ($env:INLINE_TEXT -eq 'true') {
-            Get-Item ui-shell/src-tauri/engine/text-service/dictate-tsf.dll -ErrorAction Stop | Out-Null
+          } elseif ($env:INLINE_TEXT -eq 'true' -or $env:PREVIEW_VERSION) {
+            if ($env:INLINE_TEXT -eq 'true') {
+              Get-Item ui-shell/src-tauri/engine/text-service/dictate-tsf.dll -ErrorAction Stop | Out-Null
+            }
             Get-ChildItem ui-shell/src-tauri/target/release/bundle/nsis -Filter *.exe -File
           } else {
             $msi = Get-ChildItem ui-shell/src-tauri/target/release/bundle/msi -Filter *.msi -File
@@ -122,6 +156,10 @@ jobs:
           if (-not $installers) {
             throw "No installers were built"
           }
+          if ($env:PREVIEW_VERSION -and (@($installers).Count -ne 1 -or
+              -not $installers.Name.Contains("_${env:PREVIEW_VERSION}_"))) {
+            throw "Expected one installer with version $env:PREVIEW_VERSION in its filename."
+          }
           $shell = Get-Item ui-shell/src-tauri/target/release/dictate-ui-shell.exe
           $checksums = foreach ($file in @($installers) + $shell) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -130,6 +168,7 @@ jobs:
           $checksums | Set-Content -LiteralPath "$env:RUNNER_TEMP/SHA256SUMS.txt" -Encoding ascii
 
       - name: Upload Windows installers
+        if: inputs.release_build
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: ${{ matrix.package == 'direct' && inputs.inline_text && 'windows-direct-live-text-x64' || format('windows-{0}-x64', matrix.package) }}

@@ -81,6 +81,14 @@ class UpdateStatusTests(unittest.TestCase):
         self.assertFalse(is_newer_version("2026.5.18", "2026.5.18"))
         self.assertFalse(is_newer_version("2026.5.17", "2026.5.18"))
 
+    def test_named_previews_precede_the_final_version(self) -> None:
+        stages = ("2026.12.2-dev.1", "2026.12.2-dev.2",
+                  "2026.12.2-beta.1", "2026.12.2-beta.10", "2026.12.2")
+        for before, after in zip(stages, stages[1:]):
+            with self.subTest(before=before, after=after):
+                self.assertTrue(is_newer_version(after, before))
+                self.assertFalse(is_newer_version(before, after))
+
     def test_is_newer_version_treats_unstable_same_base_as_update(self) -> None:
         self.assertTrue(is_newer_version("2026.7.4-unstable.48.1", "2026.7.4"))
         self.assertTrue(
@@ -1427,6 +1435,25 @@ if __name__ == "__main__":
 
 
 class DisplayedPackageVersionTests(unittest.TestCase):
+    def test_windows_direct_shows_preview_version_over_stale_stamp(self) -> None:
+        from dictate import update_status
+
+        version = "2026.12.2-dev.1"
+        with patch.object(update_status, "_update_context", return_value={
+            "platform": "windows",
+            "install_kind": "windows-direct",
+            "config": Config(installed_package_version="2026.12.1"),
+            "package_version": version,
+        }), patch.object(update_status, "_fetch_latest_version", return_value=("2026.12.2", None)):
+            self.assertEqual(check_update_status().current_version, version)
+
+        with patch.object(update_status, "_platform_key", return_value="windows"), patch.object(
+            update_status, "_install_kind", return_value="windows-direct"
+        ), patch.object(update_status, "_find_source_root", return_value=None), patch.object(
+            update_status, "_windows_distribution_metadata", return_value={"packageVersion": version}
+        ):
+            self.assertEqual(update_status.displayed_package_version("2026.12.1"), version)
+
     def test_linux_package_shows_dpkg_version_over_stale_stamp(self) -> None:
         from dictate import update_status
 

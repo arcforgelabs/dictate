@@ -13,6 +13,7 @@ import calver
 
 ROOT = Path(__file__).resolve().parents[1]
 CALVER_RE = calver.VERSION_RE
+PREVIEW_RE = re.compile(r"(?P<base>[^-]+)-(?P<channel>dev|beta)\.(?P<build>[1-9]\d*)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,15 +34,23 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fail if files are not already synchronized; do not write changes",
     )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="stamp a Windows test checkout with YYYY.M.N-dev.K or YYYY.M.N-beta.K",
+    )
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
     version = args.version
-    if version:
+    if args.preview:
+        if _parse_preview(version or "") is None:
+            raise SystemExit("expected a preview version such as 2026.12.2-dev.1 or 2026.12.2-beta.1")
+    elif version:
         _require_calver(version)
-    if not args.check:
+    if not args.check and not args.preview:
         # Writing starts a release, so the version must be the next count this month.
         try:
             tags = calver.git_tags()
@@ -67,7 +76,15 @@ def main() -> int:
 
 
 def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
-    wix_version = _msi_safe_version(version)
+    preview = _parse_preview(version)
+    if preview:
+        base, channel, build = preview.groups()
+        # Python packages use PEP 440. Keep the OpenClaw-style label in the app.
+        python_version = f"{base}.dev{build}" if channel == "dev" else f"{base}b{build}"
+        wix_version = _msi_safe_version(base)
+    else:
+        python_version = version
+        wix_version = _msi_safe_version(version)
     changes: list[tuple[Path, str, str]] = []
 
     for directory in ("ui", "ui-shell"):
@@ -86,7 +103,7 @@ def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
         ROOT / "ui-shell" / "package.json": [
             (r'(?m)^  "version": "[^"]+",', f'  "version": "{version}",')
         ],
-        ROOT / "pyproject.toml": [(r'(?m)^version = "[^"]+"', f'version = "{version}"')],
+        ROOT / "pyproject.toml": [(r'(?m)^version = "[^"]+"', f'version = "{python_version}"')],
         ROOT / "ui-shell" / "src-tauri" / "Cargo.toml": [
             (r'(?m)^version = "[^"]+"', f'version = "{version}"')
         ],
@@ -99,7 +116,7 @@ def _planned_changes(version: str) -> list[tuple[Path, str, str]]:
         ],
         ROOT / "src" / "dictate" / "version.py": [
             (r'RELEASE_VERSION = "[^"]+"', f'RELEASE_VERSION = "{version}"'),
-            (r'PACKAGE_VERSION = "[^"]+"', f'PACKAGE_VERSION = "{version}"'),
+            (r'PACKAGE_VERSION = "[^"]+"', f'PACKAGE_VERSION = "{python_version}"'),
         ],
         ROOT / "install.ps1": [
             (r'\$DictateVersion = "[^"]+"', f'$DictateVersion = "{version}"')
@@ -140,6 +157,11 @@ def _set_package_lock_versions(data: dict, version: str) -> None:
     packages = data.get("packages")
     if isinstance(packages, dict) and "" in packages:
         packages[""]["version"] = version
+
+
+def _parse_preview(version: str) -> re.Match[str] | None:
+    match = PREVIEW_RE.fullmatch(version)
+    return match if match and CALVER_RE.fullmatch(match["base"]) else None
 
 
 def _msi_safe_version(public_version: str) -> str:

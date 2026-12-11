@@ -137,6 +137,13 @@ def _parse_app_version(value: str | None) -> tuple[tuple[int, int, int, int], tu
 def _compare_prerelease(left: tuple[int | str, ...], right: tuple[int | str, ...]) -> int:
     if left == right:
         return 0
+    # Named Windows previews progress from dev to beta to the final release.
+    # Preserve the old behavior for the separate historical unstable lane.
+    preview_order = {"dev": 0, "beta": 1}
+    left_rank = preview_order.get(left[0], 2) if left else 2
+    right_rank = preview_order.get(right[0], 2) if right else 2
+    if left_rank != right_rank:
+        return 1 if left_rank > right_rank else -1
     # Dictate's opt-in unstable lane intentionally treats same-base prerelease
     # builds as newer than the stable base package, because users have selected
     # the moving test channel.
@@ -233,14 +240,13 @@ def _linux_package_installed_status(
 def _current_installed_version(context: dict[str, object]) -> str:
     """Resolve the version the user actually has installed.
 
-    Package managers (dpkg, the Microsoft Store) are authoritative when they
-    can answer. The config stamp only covers installs the in-app updater made
-    itself, so it is consulted after them and before falling back to the
-    running binary's version.
+    Package metadata is authoritative when present. The config stamp only
+    covers installs the in-app updater made, so it comes after package
+    metadata and before the running binary's version.
     """
     cfg = context["config"]
     package_version = context.get("package_version")
-    if context["install_kind"] in {"windows-store", "linux-package"} and package_version:
+    if context["install_kind"] in {"windows-direct", "windows-store", "linux-package"} and package_version:
         return str(package_version)
     stamped = getattr(cfg, "installed_package_version", None)
     return str(stamped or package_version or RELEASE_VERSION)
@@ -249,7 +255,7 @@ def _current_installed_version(context: dict[str, object]) -> str:
 def displayed_package_version(stamped: str | None) -> str | None:
     """The package version for the About panel.
 
-    dpkg or the Store answers for a package install; the config stamp only
+    dpkg or the installed Windows bundle answers; the config stamp only
     covers what the in-app updater installed and goes stale when a .deb is
     installed any other way.
     """
@@ -259,7 +265,7 @@ def displayed_package_version(stamped: str | None) -> str | None:
         version = _linux_installed_package_version()
         if version:
             return version
-    elif install_kind == "windows-store":
+    elif install_kind in {"windows-direct", "windows-store"}:
         version = _windows_distribution_metadata().get("packageVersion")
         if version:
             return version

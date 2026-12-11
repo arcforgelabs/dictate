@@ -295,6 +295,26 @@ describe("Quiet Console app (mock mode)", () => {
     );
   });
 
+  it.each([
+    ["2026.12.2-dev.1", "Development"],
+    ["2026.12.2-beta.1", "Beta"],
+  ])("labels the %s preview in About", async (version, release) => {
+    window.__DICTATE__ = { baseUrl: "http://127.0.0.1:1", token: "t", platform: "windows" };
+    window.EventSource = class { close() {} };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => ({
+      ok: true,
+      json: async () => String(url).endsWith("/api/state")
+        ? { version, updateChannel: "stable", history: [] }
+        : {},
+    }));
+
+    render(<App />);
+    fireEvent.click(screen.getByLabelText("About Dictate"));
+    const about = screen.getByRole("dialog", { name: "Dictate" });
+    expect(await within(about).findByText(`Version ${version}`)).toBeInTheDocument();
+    expect(within(about).getByText(release)).toBeInTheDocument();
+  });
+
   it("clears a skipped version when account starts a command-style update", async () => {
     const sources = [];
     const invoke = vi.fn().mockResolvedValue(null);
