@@ -240,14 +240,13 @@ def _linux_package_installed_status(
 def _current_installed_version(context: dict[str, object]) -> str:
     """Resolve the version the user actually has installed.
 
-    Package managers (dpkg, the Microsoft Store) are authoritative when they
-    can answer. The config stamp only covers installs the in-app updater made
-    itself, so it is consulted after them and before falling back to the
-    running binary's version.
+    Package metadata is authoritative when present. The config stamp only
+    covers installs the in-app updater made, so it comes after package
+    metadata and before the running binary's version.
     """
     cfg = context["config"]
     package_version = context.get("package_version")
-    if context["install_kind"] in {"windows-store", "linux-package"} and package_version:
+    if context["install_kind"] in {"windows-direct", "windows-store", "linux-package"} and package_version:
         return str(package_version)
     stamped = getattr(cfg, "installed_package_version", None)
     return str(stamped or package_version or RELEASE_VERSION)
@@ -256,7 +255,7 @@ def _current_installed_version(context: dict[str, object]) -> str:
 def displayed_package_version(stamped: str | None) -> str | None:
     """The package version for the About panel.
 
-    dpkg or the Store answers for a package install; the config stamp only
+    dpkg or the installed Windows bundle answers; the config stamp only
     covers what the in-app updater installed and goes stale when a .deb is
     installed any other way.
     """
@@ -266,7 +265,7 @@ def displayed_package_version(stamped: str | None) -> str | None:
         version = _linux_installed_package_version()
         if version:
             return version
-    elif install_kind == "windows-store":
+    elif install_kind in {"windows-direct", "windows-store"}:
         version = _windows_distribution_metadata().get("packageVersion")
         if version:
             return version

@@ -260,8 +260,12 @@ function AboutButton() {
    no account, no plan and no cloud here, so this dialog is the whole story. */
 function AboutDialog() {
   const s = useStore();
-  const betaBuild = s.updateChannel === "unstable";
+  const preview = s.version.match(/-(dev|beta)\.\d+$/)?.[1];
+  const betaBuild = preview === "beta" || s.updateChannel === "unstable";
   const storeInstall = s.updateStatus?.installKind === "windows-store";
+  const release = storeInstall ? "Microsoft Store"
+    : preview === "dev" ? "Development"
+    : betaBuild ? "Beta" : "Stable";
   const updateBusy = !!(
     s.updateStatus?.checking
     || s.updateStatus?.updating
@@ -302,7 +306,7 @@ function AboutDialog() {
           )}
           <div className="about-row">
             <span>Release</span>
-            <strong>{storeInstall ? "Microsoft Store" : betaBuild ? "Beta" : "Stable"}</strong>
+            <strong>{release}</strong>
           </div>
         </div>
 
