@@ -18,10 +18,11 @@ pipeline cleanup.
 - Beta installer: `YYYY.M.N-beta.K`, for testing a release candidate.
 - Stable app: `YYYY.M.N`, shared by the direct and Store builds.
 
-`N` is the target release number for the month. `K` counts builds of that
-kind for that release, starting at 1. Preview labels do not advance the
-stable release count. Windows requires a separate numeric version inside
-the Store package. See [how to build a test installer](desktop-packaging.md#windows-11-packages).
+`N` is the target release number for the month. `K` identifies the preview.
+Number manually prepared previews from 1 for each kind. Automated dev builds
+use the GitHub Actions run number. Preview labels do not advance the stable
+release count. Windows requires a separate numeric version inside the Store
+package. See [how to build a test installer](desktop-packaging.md#windows-11-packages).
 
 ## Historical distribution compatibility
 
