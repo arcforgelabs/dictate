@@ -7,6 +7,7 @@ Release notes: https://github.com/arcforgelabs/dictate/releases
 Each release has its complete changelog below. Audited contribution records are retained separately when available.
 
 - [Unreleased](CHANGELOG/Unreleased.md) · [Raw](https://github.com/arcforgelabs/dictate/raw/refs/heads/master/CHANGELOG/Unreleased.md)
+- [2026.12.2](CHANGELOG/2026.12.2.md) · [Raw](https://github.com/arcforgelabs/dictate/raw/refs/heads/master/CHANGELOG/2026.12.2.md)
 - [2026.10.2](CHANGELOG/2026.10.2.md) · [Raw](https://github.com/arcforgelabs/dictate/raw/refs/heads/master/CHANGELOG/2026.10.2.md)
 - [2026.10.1](CHANGELOG/2026.10.1.md) · [Raw](https://github.com/arcforgelabs/dictate/raw/refs/heads/master/CHANGELOG/2026.10.1.md)
 - [2026.9.27](CHANGELOG/2026.9.27.md) · [Raw](https://github.com/arcforgelabs/dictate/raw/refs/heads/master/CHANGELOG/2026.9.27.md)
