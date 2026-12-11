@@ -107,6 +107,24 @@ describe("Quiet Console app (mock mode)", () => {
     expect(screen.queryByText(/does not use your microphone or type into other apps/i)).not.toBeInTheDocument();
   });
 
+  it("uses the active app color for the native Windows resize background", async () => {
+    const root = document.documentElement;
+    const previous = root.dataset.nativeDecorations;
+    root.dataset.nativeDecorations = "true";
+    root.style.setProperty("--bg", "#0f131b");
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    window.__DICTATE__ = { platform: "win11" };
+    window.__TAURI__ = { core: { invoke } };
+    try {
+      render(<App />);
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_window_background", { rgb: [15, 19, 27] }));
+    } finally {
+      root.style.removeProperty("--bg");
+      if (previous === undefined) delete root.dataset.nativeDecorations;
+      else root.dataset.nativeDecorations = previous;
+    }
+  });
+
   it("teaches the key on a fresh launch, then swaps to copy-last after capturing", async () => {
     const { container } = render(<App />);
     // Fresh session (even with saved notes): the keyboard teaching graphic shows,

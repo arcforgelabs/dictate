@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::Color;
 use tauri::{Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -449,6 +450,17 @@ fn restart_app(app: tauri::AppHandle) {
     app.restart();
 }
 
+#[tauri::command]
+fn set_window_background(window: tauri::WebviewWindow, rgb: [u8; 3]) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        let [r, g, b] = rgb;
+        window
+            .set_background_color(Some(Color(r, g, b, 255)))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// Native save dialog + write — GTK on Linux, Win32 on Windows, etc.
 #[tauri::command]
 async fn save_text_file(
@@ -489,6 +501,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             refresh_bridge,
             restart_app,
+            set_window_background,
             save_text_file
         ])
         .setup(|app| {
@@ -497,15 +510,22 @@ pub fn run() {
             let native_decorations = env::var("DICTATE_CUSTOM_CHROME").unwrap_or_default() != "1";
             let init = build_init_script(&platform, bridge.as_ref(), native_decorations);
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Dictate")
                 .inner_size(1100.0, 768.0)
                 .min_inner_size(900.0, 620.0)
                 .decorations(native_decorations)
                 .transparent(!native_decorations)
                 .resizable(true)
-                .initialization_script(&init)
-                .build()?;
+                .initialization_script(&init);
+            // WebView2 otherwise starts with a white surface. The frontend
+            // supplies the active palette as soon as it applies its theme.
+            let window = if cfg!(target_os = "windows") && native_decorations {
+                window.background_color(Color(15, 19, 27, 255))
+            } else {
+                window
+            };
+            window.build()?;
 
             // Tray icon: the always-there surface. Closing the window hides to
             // the tray; Quit stops the engine and exits.
