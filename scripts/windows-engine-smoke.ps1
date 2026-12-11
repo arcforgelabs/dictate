@@ -21,6 +21,7 @@ param(
     [int]$Runs = 2,
     [int]$TimeoutSeconds = 180,
     [string]$Label = "",
+    [string]$ExpectedVersion = "",
     [string]$SummaryPath = $env:GITHUB_STEP_SUMMARY,
     [string]$JsonPath = ""
 )
@@ -176,7 +177,11 @@ function Invoke-ColdStart([int]$Run) {
                 try {
                     $response = Invoke-WebRequest -UseBasicParsing -Uri "$base/api/state" -Headers $headers -TimeoutSec 120
                     if ($response.StatusCode -eq 200) {
-                        $null = $response.Content | ConvertFrom-Json
+                        $state = $response.Content | ConvertFrom-Json
+                        if ($ExpectedVersion -and $state.version -ne $ExpectedVersion) {
+                            $failure = "engine reported version $($state.version); expected $ExpectedVersion"
+                            break
+                        }
                         $stateMs = $clock.ElapsedMilliseconds
                         break
                     }

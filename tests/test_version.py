@@ -58,6 +58,33 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(version_values["RELEASE_VERSION"], expected)
         self.assertEqual(version_values["PACKAGE_VERSION"], expected)
 
+    def test_windows_preview_has_one_label_across_app_and_installer(self) -> None:
+        sync_release_version = _load_script("sync_release_version")
+        for label, python_label in (
+            ("2026.12.2-dev.1", "2026.12.2.dev1"),
+            ("2026.12.2-beta.3", "2026.12.2b3"),
+        ):
+            with self.subTest(label=label):
+                files = {
+                    path.relative_to(ROOT).as_posix(): content
+                    for path, _, content in sync_release_version._planned_changes(label)
+                }
+                self.assertIn(f'RELEASE_VERSION = "{label}"', files["src/dictate/version.py"])
+                self.assertIn(f'PACKAGE_VERSION = "{python_label}"', files["src/dictate/version.py"])
+                self.assertIn(f'version = "{python_label}"', files["pyproject.toml"])
+                self.assertIn(f'version = "{label}"', files["ui-shell/src-tauri/Cargo.toml"])
+                self.assertIn(f'"version": "{label}"', files["ui-shell/src-tauri/tauri.conf.json"])
+                self.assertIn(f'const DEFAULT_VERSION = "{label}";', files["ui/src/App.jsx"])
+
+    def test_preview_labels_do_not_pass_as_stable_versions(self) -> None:
+        sync_release_version = _load_script("sync_release_version")
+        self.assertIsNone(sync_release_version.CALVER_RE.fullmatch("2026.12.2-beta.1"))
+        self.assertIsNone(sync_release_version.CALVER_RE.fullmatch("2026.12.2-dev.1"))
+        for label in ("2026.12.2", "2026.12.2-dev.0", "2026.12.2-beta.01",
+                      "2026.13.2-dev.1", "2026.12.2-rc.1", "2026.12.2-beta.1-extra"):
+            with self.subTest(label=label):
+                self.assertIsNone(sync_release_version._parse_preview(label))
+
 
 class ReleaseNumberTests(unittest.TestCase):
     """N in YYYY.M.N is the release count in the month, not the day."""

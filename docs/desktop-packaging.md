@@ -41,11 +41,29 @@ in source CI proves shell compilation, not the packaged engine's runtime.
 
 ## Windows 11 packages
 
-Run **Windows bundles** from GitHub Actions or use the artifacts on a pull
-request that changes the app or Windows packaging. The workflow builds x64
-MSI and NSIS installers and an MSIX package for the existing Store listing.
-It checks version metadata, starts the packaged engine and records SHA-256
-checksums for the installers and desktop executable.
+Run **Windows bundles** in GitHub Actions to check Windows packaging. It
+defaults to a development build. Set **preview_version** to check a specific
+dev or beta version. Pull requests check both the preview installer and
+Store packaging. Preview installers are kept out of the public repository's
+downloadable artifacts.
+
+Select **release_build** to prepare the stable x64 MSI and NSIS installers
+and the MSIX package for the existing Store listing. Both use the same app
+version from the checkout. The workflow checks the version, starts the
+packaged engine and records SHA-256 checksums.
+
+To make an installer for private testing, run these commands in a disposable
+Windows checkout. Use the next release version with a `-dev.K` or `-beta.K`
+suffix and give each new build its own number.
+
+```powershell
+python scripts/sync_release_version.py --preview 2026.12.2-dev.1
+.\scripts\build-windows-desktop.ps1
+```
+
+The version appears in **About** and in the setup EXE filename. For example,
+`Dictate_2026.12.2-dev.1_x64-setup.exe`. The stamp changes files in that checkout.
+Commit release versions through the normal release process.
 
 Select **Build the system-wide live text NSIS installer** on a manual run for
 the x64 Windows live text build. To build it locally, run

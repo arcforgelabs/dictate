@@ -137,6 +137,13 @@ def _parse_app_version(value: str | None) -> tuple[tuple[int, int, int, int], tu
 def _compare_prerelease(left: tuple[int | str, ...], right: tuple[int | str, ...]) -> int:
     if left == right:
         return 0
+    # Named Windows previews progress from dev to beta to the final release.
+    # Preserve the old behavior for the separate historical unstable lane.
+    preview_order = {"dev": 0, "beta": 1}
+    left_rank = preview_order.get(left[0], 2) if left else 2
+    right_rank = preview_order.get(right[0], 2) if right else 2
+    if left_rank != right_rank:
+        return 1 if left_rank > right_rank else -1
     # Dictate's opt-in unstable lane intentionally treats same-base prerelease
     # builds as newer than the stable base package, because users have selected
     # the moving test channel.

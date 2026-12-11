@@ -30,13 +30,20 @@ Set-StrictMode -Version Latest
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $Root
 
+$TauriConfigPath = Join-Path $Root "ui-shell\src-tauri\tauri.conf.json"
+$PackageVersion = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
+$Preview = $PackageVersion -match '-(dev|beta)\.'
+
 if ([string]::IsNullOrWhiteSpace($Bundles)) {
-    $Bundles = if ($WithInlineText) { "nsis" } else { "msi,nsis" }
+    $Bundles = if ($WithInlineText -or $Preview) { "nsis" } else { "msi,nsis" }
 }
 if ($WithInlineText -and $Bundles -ne "nsis") {
     throw "The Windows live text installer uses the system-wide NSIS bundle."
 }
 $NoBundle = $Bundles -in @("none", "no-bundle", "unbundled")
+if ($Preview -and -not $NoBundle -and $Bundles -ne "nsis") {
+    throw "Preview versions use the NSIS installer. Build with -Bundles nsis."
+}
 
 function Require-Command {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -148,8 +155,6 @@ if ($WithInlineText) {
     $LiveResources = New-Item -ItemType Directory -Path (Join-Path $StageDir "text-service") -Force
     Copy-Item -LiteralPath $LiveDll.FullName -Destination $LiveResources.FullName
 }
-$TauriConfigPath = Join-Path $Root "ui-shell\src-tauri\tauri.conf.json"
-$PackageVersion = (Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json).version
 $Distribution = @{ distribution = "direct"; packageVersion = $PackageVersion } | ConvertTo-Json -Compress
 Set-Content -Path (Join-Path $StageDir "dictate-distribution.json") -Encoding ASCII -Value $Distribution
 
@@ -217,6 +222,9 @@ if ($NoBundle) {
     $BundleRoot = Join-Path $Root "ui-shell\src-tauri\target\release\bundle"
     $Artifacts = Get-ChildItem $BundleRoot -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in ".msi", ".exe" }
+    if ($Preview) {
+        $Artifacts = $Artifacts | Where-Object { $_.Name.Contains("_${PackageVersion}_") }
+    }
 }
 
 if (-not $Artifacts) {
