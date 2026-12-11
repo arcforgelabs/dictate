@@ -121,6 +121,12 @@ export const ipc = {
     return "gnome"; // sensible Linux default for browser preview
   },
 
+  async setWindowBackground(hex) {
+    if (!/^#[\da-f]{6}$/i.test(hex)) return;
+    const rgb = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+    return tauri()?.core?.invoke("set_window_background", { rgb });
+  },
+
   async getState() {
     return call("GET", "/api/state");
   },

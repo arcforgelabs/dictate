@@ -933,7 +933,13 @@ export default function App() {
     updatePollRef.current = setTimeout(poll, 1000);
   };
 
-  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    if (platform.startsWith("win") && root.dataset.nativeDecorations === "true") {
+      void ipc.setWindowBackground(getComputedStyle(root).getPropertyValue("--bg").trim()).catch(() => {});
+    }
+  }, [platform, theme]);
   useEffect(() => { document.documentElement.setAttribute("data-ambient", ambient ? "on" : "off"); }, [ambient]);
 
   useEffect(() => {
